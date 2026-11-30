@@ -1,0 +1,127 @@
+<div align="center">
+
+# yasbelestia
+
+**A [Caelestia](https://github.com/caelestia-dots/shell)-style shell for Windows, built on [YASB](https://github.com/amnweb/yasb) 3.0**
+
+A thin frame around every screen, panels that grow out of it, and colours taken from your wallpaper.
+
+[![YASB](https://img.shields.io/badge/YASB-3.0%20alpha-8aadf4?style=for-the-badge&logo=qt&logoColor=white)](https://github.com/amnweb/yasb)
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=for-the-badge&logo=windows11&logoColor=white)](https://www.microsoft.com/windows)
+[![komorebi](https://img.shields.io/badge/komorebi-tiling-a6da95?style=for-the-badge)](https://github.com/LGUG2Z/komorebi)
+[![matugen](https://img.shields.io/badge/matugen-Material%20You-f5a97f?style=for-the-badge)](https://github.com/InioX/matugen)
+[![License: MIT](https://img.shields.io/badge/License-MIT-eed49f?style=for-the-badge)](LICENSE)
+
+![Desktop](docs/screenshots/desktop.png)
+
+</div>
+
+## ✨ Features
+
+- 🖼️ **Frame** – four bars per screen drawn as one frame with rounded inner corners, on every screen.
+- 🧩 **Workspaces** – [komorebi](https://github.com/LGUG2Z/komorebi) workspaces as pills; the active one shows its
+  windows' icons. Above them, a live drawing of the layout that opens a layout picker and start/stop/reload/pause.
+- 🪟 **Active window** – icon and title, with a live thumbnail on hover.
+- 🔊 **Status pill** – sound and microphone, network, Bluetooth (hidden without an adapter), battery and
+  notifications, each with its own panel.
+- 📊 **Dashboard** – hover the top edge for an overview, media with synced lyrics ([lrclib](https://lrclib.net)),
+  performance graphs and the weather.
+- 🎛️ **Right edge** – notification toasts, a volume/brightness OSD, a session menu and a utilities panel with quick
+  toggles, notification history, colour scheme, power mode and a Pomodoro timer.
+- 🌄 **Wallpapers** – a picker for pictures in your folders or a [Wallpaper Engine](https://www.wallpaperengine.io)
+  playlist.
+- 🎨 **Dynamic colours** – [matugen](https://github.com/InioX/matugen) turns the wallpaper into a Material You scheme
+  for the bar and, when installed, [tacky-borders](https://github.com/lukeyou05/tacky-borders).
+- 🤖 **Claude usage** – your Claude plan limits on the dashboard, from Claude Code's sign-in.
+
+## 📸 Screenshots
+
+| Dashboard | Media |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Media](docs/screenshots/media.png) |
+| **Performance** | **Weather** |
+| ![Performance](docs/screenshots/performance.png) | ![Weather](docs/screenshots/weather.png) |
+| **Utilities** | **Wallpapers** |
+| ![Utilities](docs/screenshots/utilities.png) | ![Wallpapers](docs/screenshots/wallpapers.png) |
+
+| komorebi | Tray | Sound |
+|---|---|---|
+| ![komorebi](docs/screenshots/komorebi.png) | ![Tray](docs/screenshots/systray.png) | ![Sound](docs/screenshots/sound.png) |
+| **Network** | **Notifications** | **Clock** |
+| ![Network](docs/screenshots/network.png) | ![Notifications](docs/screenshots/notifications.png) | ![Clock](docs/screenshots/clock.png) |
+
+![Power menu](docs/screenshots/power.png)
+
+## 📦 Requirements
+
+- YASB 3.0 (the QML rewrite, alpha)
+- komorebi and whkd
+- Fonts: [Rubik](https://fonts.google.com/specimen/Rubik) and [Material Symbols Rounded](https://fonts.google.com/icons)
+- matugen – `cargo install matugen` (looked up on the `PATH`, then in `~/.cargo/bin`)
+- Optional: Wallpaper Engine, tacky-borders, and Claude Code signed in for the Claude card
+
+## 🚀 Install
+
+```powershell
+git clone https://github.com/AshbornXS/yasbelestia "$env:USERPROFILE\.config\yasb"
+yasbc reload
+```
+
+Back up an existing `~\.config\yasb` first. The bars appear on every connected screen.
+
+## ⌨️ Usage
+
+| Where / key | What |
+|---|---|
+| Top edge, middle | Dashboard |
+| Right edge, middle | Volume and brightness |
+| Right edge, bottom | Utilities |
+| `Alt+Shift+U` | Session menu |
+| `Alt+B` | Wallpaper picker, on the screen under the pointer |
+| Right-click a bar | Bar menu |
+
+## 🌄 Wallpapers
+
+Set `source` at the top of [FrameWallpapers.qml](widgets/FrameWallpapers/FrameWallpapers.qml):
+
+| `source` | Shows |
+|---|---|
+| `auto` (default) | Wallpaper Engine when it is installed, folders otherwise |
+| `folders` | Pictures in `folders` (your Pictures folder when empty) |
+| `wallpaperengine` | The Wallpaper Engine playlist named in `playlist` (`YASB`; every wallpaper until it exists) |
+
+## 🎨 Colours
+
+[FrameWallpaperSync](widgets/FrameWallpaperSync/FrameWallpaperSync.qml) watches Windows' wallpaper (Wallpaper Engine
+sets it to a picture of what it shows) and runs [matugen/apply.ps1](matugen/apply.ps1):
+
+| Template | Writes |
+|---|---|
+| `yasb-theme.template` | `themes/matugen.qml` |
+| `tacky-colors.template` | the colour lines of `~\.config\tacky-borders\config.yaml` |
+
+Edit the templates, not their output. The scheme variant and dark/light mode are picked in the utilities panel and
+kept in `matugen/scheme.txt`. To colour more apps, add a `matugen/local.ps1`; `apply.ps1` runs it with matugen's
+path, the picture, the mode and the scheme, and git ignores it.
+
+## 🗂️ Layout
+
+```
+config.yaml   bars and which widgets they hold
+layouts/      the frame, its shared popout and edge drawers, the bar menu
+themes/       matugen.qml (generated) and YASB's default yasb.qml
+widgets/      one folder per widget; Frame* are this theme's
+matugen/      templates and apply.ps1
+```
+
+Each widget's options are the properties at the top of its QML file.
+
+## 💜 Credits
+
+- [Caelestia](https://github.com/caelestia-dots/shell), the design this follows
+- [YASB](https://github.com/amnweb/yasb) by amnweb: `FrameMenu.qml` is based on its bar menu, `HistoryGraph.qml` and
+  `PomodoroTimer.qml` come from its hwmonitor and pomodoro addons, and `amnweb.claudeusage` is its Claude Usage addon
+
+## 📄 License
+
+Distributed under the MIT License. See [LICENSE](LICENSE) for the full text.

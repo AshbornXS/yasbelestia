@@ -7,15 +7,32 @@ import Yasb
 import Yasb.Bar
 import Yasb.Themes
 
-// Quick Launch's search in a panel that grows up out of a bottom bar, opened with a hotkey; text only, no icons.
-// It takes no room on the bar. Type to search, arrows pick a result, Enter runs it, Escape closes.
+// Caelestia's launcher: Quick Launch's search, with app icons, in a panel that grows up out of a bottom bar. A click
+// on the middle of the bar or Alt+Space opens it (a hover too, when set). Type to search: apps, / files, = maths,
+// > system commands, ? the web, and : the theme's own actions (colour scheme, dark or light). Arrows pick a result,
+// Enter runs it, Escape closes.
 Item {
     id: launcher
 
     required property BarBase bar
     readonly property Theme theme: bar.theme
 
+    // Every screen's bar has it; the hotkey opens the one under the pointer. Set "" to open it only by clicking
     property string hotkey: "alt+space"
+    // Length of the stretch in the middle of the bar that opens it, in pixels; whether resting there opens it too
+    property int zoneLength: 300
+    property bool openOnHover: false
+    property int iconSize: 28
+    // The theme's actions after ":", run through matugen/apply.ps1
+    property string themeScript: decodeURIComponent(Qt.resolvedUrl("../../matugen/apply.ps1").toString().replace("file:///", ""))
+    readonly property var schemes: [
+        { id: "scheme-smart", name: "Smart" }, { id: "scheme-tonal-spot", name: "Tonal" },
+        { id: "scheme-vibrant", name: "Vibrant" }, { id: "scheme-expressive", name: "Expressive" },
+        { id: "scheme-fidelity", name: "Fidelity" }, { id: "scheme-monochrome", name: "Mono" }
+    ]
+    property string scheme: "scheme-smart"
+    property string mode: "dark"
+    readonly property bool actionMode: field.text.startsWith(":")
     property int panelWidth: 480
     property int rowHeight: 40
     // Results shown before the list scrolls
@@ -51,7 +68,7 @@ Item {
         github_notifications: { enabled: false },
         wsl: { enabled: false }
     })
-    property string placeholder: qsTr("")
+    property string placeholder: qsTr("Search apps · / files · = maths · : theme")
     // The curves where the panel meets the bar, its top corners and the space around its contents
     property real fillet: 18
     property real cornerRadius: 24
@@ -63,10 +80,12 @@ Item {
     property color textColor: theme.colors.text
     property color secondaryColor: theme.colors.textSecondary
     property color placeholderColor: theme.colors.textTertiary
-    property color selectedColor: theme.colors.selected
+    property color selectedColor: theme.colors.control
     property color hoverColor: theme.colors.hover
     property color dividerColor: theme.colors.divider
-    property color selectedBorderColor: theme.colors.border
+    property color accentColor: theme.colors.accent
+    property font iconFont
+    iconFont.family: theme.popup.iconFont.family
     property font queryFont
     queryFont.family: theme.popup.font.family
     queryFont.pixelSize: 22
@@ -77,8 +96,79 @@ Item {
     descriptionFont.family: theme.popup.font.family
     descriptionFont.pixelSize: 11
 
-    implicitWidth: 0
-    implicitHeight: 0
+    // The bar hides widgets with no size, so the launcher takes the stretch that opens it; nothing is drawn there
+    implicitWidth: bar.vertical ? bar.width : zoneLength
+    implicitHeight: bar.vertical ? zoneLength : bar.height
+
+    HoverHandler {
+        cursorShape: Qt.PointingHandCursor
+        onHoveredChanged: {
+            if (hovered && launcher.openOnHover && !panel.visible)
+                launcher.open()
+        }
+    }
+
+    TapHandler {
+        onTapped: launcher.toggle()
+    }
+
+    // Reads the scheme and mode the utilities panel saved
+    Process {
+        id: readScheme
+
+        command: ["cmd.exe", "/c", "type", launcher.themeScript.replace("apply.ps1", "scheme.txt").replace(/\//g, "\\")]
+        onFinished: {
+            const [savedScheme, savedMode] = String(output).trim().split(/\s+/)
+            if (savedScheme && savedMode) {
+                launcher.scheme = savedScheme
+                launcher.mode = savedMode
+            }
+        }
+    }
+
+    Process {
+        id: applyTheme
+
+        onFailed: console.warn("Changing the scheme failed:", error)
+    }
+
+    // The theme's actions matching what follows ":", as rows like Quick Launch's
+    ListModel {
+        id: actions
+    }
+
+    function listActions() {
+        const query = field.text.slice(1).trim().toLowerCase()
+        const all = launcher.schemes.map(s => ({ title: qsTr("%1 scheme").arg(s.name),
+                description: s.id === launcher.scheme ? qsTr("Current colour scheme") : qsTr("Colours from the wallpaper"),
+                iconText: "palette", scheme: s.id, mode: launcher.mode }))
+            .concat([
+                { title: qsTr("Dark mode"), description: launcher.mode === "dark" ? qsTr("Current mode") : "",
+                    iconText: "dark_mode", scheme: launcher.scheme, mode: "dark" },
+                { title: qsTr("Light mode"), description: launcher.mode === "light" ? qsTr("Current mode") : "",
+                    iconText: "light_mode", scheme: launcher.scheme, mode: "light" }
+            ])
+        actions.clear()
+        for (const action of all.filter(a => a.title.toLowerCase().includes(query)))
+            actions.append({ title: action.title, description: action.description, icon: "", iconText: action.iconText,
+                separator: false, loading: false, path: "", scheme: action.scheme, mode: action.mode })
+    }
+
+    function run(index: int) {
+        if (!actionMode) {
+            search.execute(index)
+            return
+        }
+        const action = actions.get(index)
+        if (!action)
+            return
+        scheme = action.scheme
+        mode = action.mode
+        applyTheme.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-File", themeScript, "-Scheme", action.scheme, "-Mode", action.mode]
+        applyTheme.run()
+        close()
+    }
 
     function toggle() {
         if (panel.visible && !exit.running)
@@ -92,6 +182,7 @@ Item {
         panel.framesUntilHidden = 0
         field.text = ""
         search.search("")
+        readScheme.run()
         list.currentIndex = 0
         panel.place()
         panel.show()
@@ -124,16 +215,62 @@ Item {
         required property int index
         required property string title
         required property string description
+        required property string icon
+        required property string iconText
         required property bool separator
         required property bool loading
 
         width: ListView.view.width
         height: separator ? 14 : launcher.rowHeight
-        radius: 8
-        border.color: launcher.selectedBorderColor
-        border.width: ListView.isCurrentItem ? 1 : 0
+        // The selected result is a pill in a raised surface with a short accent bar, as in Caelestia
+        radius: height / 2
         color: !separator && ListView.isCurrentItem ? launcher.selectedColor
             : rowHover.hovered && !separator ? launcher.hoverColor : "transparent"
+
+        Behavior on color {
+            ColorAnimation { duration: 120 }
+        }
+
+        Rectangle {
+            visible: !row.separator && row.ListView.isCurrentItem
+            anchors.left: parent.left
+            anchors.leftMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            width: 4
+            height: parent.height * 0.45
+            radius: 2
+            color: launcher.accentColor
+        }
+
+        // The app's icon, or a glyph: an emoji from Quick Launch, a Material Symbols name for the theme's actions
+        Item {
+            id: iconBox
+
+            visible: !row.separator && (row.icon !== "" || row.iconText !== "")
+            anchors.left: parent.left
+            anchors.leftMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            width: launcher.iconSize
+            height: launcher.iconSize
+
+            Image {
+                anchors.fill: parent
+                visible: row.icon !== ""
+                source: row.icon
+                sourceSize: Qt.size(launcher.iconSize * 2, launcher.iconSize * 2)
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+            }
+
+            Text {
+                anchors.centerIn: parent
+                visible: row.icon === ""
+                text: row.iconText
+                color: launcher.accentColor
+                font.family: launcher.actionMode ? launcher.iconFont.family : launcher.resultFont.family
+                font.pixelSize: launcher.iconSize * 0.75
+            }
+        }
 
         Rectangle {
             visible: row.separator
@@ -149,10 +286,10 @@ Item {
         Column {
             visible: !row.separator
             anchors.verticalCenter: parent.verticalCenter
-            anchors.left: parent.left
+            anchors.left: iconBox.visible ? iconBox.right : parent.left
             anchors.right: parent.right
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
+            anchors.leftMargin: iconBox.visible ? 12 : 18
+            anchors.rightMargin: 16
 
             Text {
                 width: parent.width
@@ -182,13 +319,14 @@ Item {
             enabled: !row.separator
             onTapped: {
                 row.ListView.view.currentIndex = row.index
-                search.execute(row.index)
+                launcher.run(row.index)
             }
         }
     }
 
     Hotkey {
         keys: launcher.hotkey
+        screen: "cursor"
         onActivated: launcher.toggle()
     }
 
@@ -295,14 +433,14 @@ Item {
             id: enter
 
             NumberAnimation { target: panel; property: "reveal"; to: 1; duration: launcher.spatialDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: launcher.spatialCurve }
-            NumberAnimation { target: panel; property: "contentsShown"; to: 1; duration: launcher.fadeDuration; easing.type: Easing.OutCubic }
+            NumberAnimation { target: panel; property: "contentsShown"; to: 1; duration: launcher.fadeDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
         }
 
         ParallelAnimation {
             id: exit
 
-            NumberAnimation { target: panel; property: "reveal"; to: 0; duration: launcher.spatialDuration * 0.7; easing.type: Easing.InCubic }
-            NumberAnimation { target: panel; property: "contentsShown"; to: 0; duration: launcher.fadeDuration * 0.7; easing.type: Easing.InCubic }
+            NumberAnimation { target: panel; property: "reveal"; to: 0; duration: launcher.spatialDuration * 0.7; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.3, 0, 0.8, 0.15, 1, 1] }
+            NumberAnimation { target: panel; property: "contentsShown"; to: 0; duration: launcher.fadeDuration * 0.7; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.3, 0, 0.8, 0.15, 1, 1] }
             onFinished: {
                 panel.framesUntilHidden = 2
                 panel.update()
@@ -358,17 +496,31 @@ Item {
                     placeholderTextColor: launcher.placeholderColor
                     color: launcher.textColor
                     font: launcher.queryFont
-                    leftPadding: 8
-                    background: Item {}
+                    leftPadding: 44
+                    background: Item {
+                        Text {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: launcher.actionMode ? "palette" : "search"
+                            color: launcher.accentColor
+                            font.family: launcher.iconFont.family
+                            font.pixelSize: 24
+                        }
+                    }
+                    // The text itself: actionMode's binding may not have caught up yet
                     onTextEdited: {
-                        search.search(text)
+                        if (text.startsWith(":"))
+                            launcher.listActions()
+                        else
+                            search.search(text)
                         list.currentIndex = 0
                     }
                     Keys.onPressed: event => {
                         if (event.key === Qt.Key_Down || event.key === Qt.Key_Up)
                             launcher.select(event.key === Qt.Key_Down ? 1 : -1)
                         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                            search.execute(list.currentIndex)
+                            launcher.run(list.currentIndex)
                         else if (event.key === Qt.Key_Escape)
                             launcher.close()
                         else
@@ -385,7 +537,7 @@ Item {
                     visible: count > 0
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    model: search.results
+                    model: launcher.actionMode ? actions : search.results
                     delegate: ResultRow {}
                     ScrollBar.vertical: ScrollBar {
                         visible: false

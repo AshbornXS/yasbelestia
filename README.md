@@ -28,10 +28,12 @@ A thin frame around every screen, panels that grow out of it, and colours taken 
   performance graphs and the weather.
 - 🎛️ **Right edge** – notification toasts, a volume/brightness OSD, a session menu and a utilities panel with quick
   toggles, notification history, colour scheme, power mode and a Pomodoro timer.
+- 🔎 **Launcher** – `Alt+Space` or a click on the bottom edge's middle: apps with their icons, `/` files, `=` maths, `>` system
+  commands, `?` the web, and `:` the theme's actions (colour scheme, dark or light).
 - 🌄 **Wallpapers** – a picker for pictures in your folders or a [Wallpaper Engine](https://www.wallpaperengine.io)
   playlist.
 - 🎨 **Dynamic colours** – [matugen](https://github.com/InioX/matugen) turns the wallpaper into a Material You scheme
-  for the bar and, when installed, [tacky-borders](https://github.com/lukeyou05/tacky-borders).
+  for the bar, komorebi's window borders and, when installed, [tacky-borders](https://github.com/lukeyou05/tacky-borders).
 - 🤖 **Claude usage** – your Claude plan limits on the dashboard, from Claude Code's sign-in.
 
 ## 📸 Screenshots
@@ -43,6 +45,8 @@ A thin frame around every screen, panels that grow out of it, and colours taken 
 | ![Performance](docs/screenshots/performance.png) | ![Weather](docs/screenshots/weather.png) |
 | **Utilities** | **Wallpapers** |
 | ![Utilities](docs/screenshots/utilities.png) | ![Wallpapers](docs/screenshots/wallpapers.png) |
+| **Launcher** | |
+| ![Launcher](docs/screenshots/launcher.png) | |
 
 | komorebi | Tray | Sound |
 |---|---|---|
@@ -76,6 +80,7 @@ Back up an existing `~\.config\yasb` first. The bars appear on every connected s
 | Top edge, middle | Dashboard |
 | Right edge, middle | Volume and brightness |
 | Right edge, bottom | Utilities |
+| `Alt+Space`, or a click on the bottom edge's middle | Launcher (`hotkey` and `openOnHover` in [FrameLauncher.qml](widgets/FrameLauncher/FrameLauncher.qml)) |
 | `Alt+Shift+U` | Session menu |
 | `Alt+B` | Wallpaper picker, on the screen under the pointer |
 | Right-click a bar | Bar menu |
@@ -98,7 +103,7 @@ sets it to a picture of what it shows) and runs [matugen/apply.ps1](matugen/appl
 | Template | Writes |
 |---|---|
 | `yasb-theme.template` | `themes/matugen.qml` |
-| `tacky-colors.template` | the colour lines of `~\.config\tacky-borders\config.yaml` |
+| `tacky-colors.template` | komorebi's `border_colours` (saved and applied live) and the colour lines of `~\.config\tacky-borders\config.yaml` |
 
 Edit the templates, not their output. The scheme variant and dark/light mode are picked in the utilities panel and
 kept in `matugen/scheme.txt`. To colour more apps, add a `matugen/local.ps1`; `apply.ps1` runs it with matugen's

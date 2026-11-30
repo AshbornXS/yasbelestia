@@ -72,3 +72,7 @@ bars:
     always_on_top: true
     hide_on_fullscreen: true
     reserve_space: true
+    widgets:
+      # Takes no room; Alt+Space or a click on this bar's middle grows the launcher up out of it
+      center:
+        - FrameLauncher

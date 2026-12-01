@@ -74,11 +74,19 @@ A thin frame around every screen, panels that grow out of it, and colours taken 
 ## 🚀 Install
 
 ```powershell
+yasbc addons install https://github.com/AshbornXS/yasbelestia
+```
+
+It replaces your config folder, which YASB first saves as a ZIP file in `~\.config\yasb-backups`, and restarts YASB.
+YASB warns first, as the theme isn't in YASB's reviewed addons. The bars appear on every connected screen, and the
+welcome guide opens. Update it with `yasbc addons update ashbornxs.yasbelestia`.
+
+Or with git, after backing up `~\.config\yasb`:
+
+```powershell
 git clone https://github.com/AshbornXS/yasbelestia "$env:USERPROFILE\.config\yasb"
 yasbc reload
 ```
-
-Back up an existing `~\.config\yasb` first. The bars appear on every connected screen.
 
 ## 👋 First start
 

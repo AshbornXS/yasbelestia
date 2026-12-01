@@ -7,6 +7,7 @@ import QtQuick.Shapes
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
+import "../FrameWelcome"
 
 // Your wallpapers as a grid in a panel that grows down out of a top bar, opened with a hotkey on the screen under the
 // pointer: pictures from folders, or a Wallpaper Engine playlist. Picking one sets it on that screen;
@@ -21,7 +22,7 @@ Item {
     property string hotkey: "alt+b"
     // Where the wallpapers come from: "folders" (pictures), "wallpaperengine", or "auto" for Wallpaper Engine when it
     // is installed and folders otherwise
-    property string source: "auto"
+    property string source: ThemeSettings.wallpaperSource
     // folders: the folders to show; none means your Pictures folder
     property list<string> folders: []
     // folders: transition before a wallpaper is set: circle, slide_top, diamond, split or "" for none

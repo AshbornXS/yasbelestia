@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Yasb.Bar
 import Yasb.Themes
+import "../FrameWelcome"
 
 // The time stacked for a vertical bar: hours, minutes and AM/PM. Its calendar shows in the bar's shared panel.
 Item {
@@ -14,7 +15,7 @@ Item {
     readonly property Theme theme: bar.theme
 
     // 24-hour time, or hours, minutes and AM/PM; follows Windows' short time format unless set here
-    property bool use24Hour: false
+    property bool use24Hour: ThemeSettings.use24Hour
     property color textColor: theme.colors.text
     property color secondaryColor: theme.colors.textSecondary
     property color tertiaryColor: theme.colors.textTertiary

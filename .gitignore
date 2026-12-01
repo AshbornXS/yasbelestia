@@ -6,7 +6,6 @@ matugen/scheme.txt
 matugen/tacky-colors.txt
 # YASB addons, installed from YASB's addon store
 widgets/amnweb.*/
-!widgets/amnweb.claudeusage/
 # This PC's own colour targets (see matugen/apply.ps1)
 matugen/local.ps1
 matugen/local/

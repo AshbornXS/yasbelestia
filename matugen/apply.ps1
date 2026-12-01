@@ -17,7 +17,11 @@ if (-not $wallpaper) { Write-Error 'No wallpaper set'; exit 1 }
 # matugen from the PATH, or where `cargo install matugen` puts it
 $matugen = (Get-Command matugen -ErrorAction SilentlyContinue).Source
 if (-not $matugen) { $matugen = Join-Path $env:USERPROFILE '.cargo\bin\matugen.exe' }
-& $matugen image $wallpaper -c (Join-Path $PSScriptRoot 'config.toml') -m $m -t $s --source-color-index 0
+# config.toml names YASB's config folder {yasb}; matugen gets a copy with the real folder
+$yasb = if ($env:YASB_CONFIG_HOME) { $env:YASB_CONFIG_HOME } else { Join-Path $env:USERPROFILE '.config\yasb' }
+$config = Join-Path $env:TEMP 'yasbelestia-matugen.toml'
+[IO.File]::WriteAllText($config, [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'config.toml')).Replace('{yasb}', $yasb.Replace('\', '/')))
+& $matugen image $wallpaper -c $config -m $m -t $s --source-color-index 0
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # tacky-borders: only its colour lines are rewritten, and it reloads the file by itself (watch_config_changes)

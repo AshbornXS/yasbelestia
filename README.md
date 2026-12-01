@@ -12,7 +12,7 @@ A thin frame around every screen, panels that grow out of it, and colours taken 
 [![matugen](https://img.shields.io/badge/matugen-Material%20You-f5a97f?style=for-the-badge)](https://github.com/InioX/matugen)
 [![License: MIT](https://img.shields.io/badge/License-MIT-eed49f?style=for-the-badge)](LICENSE)
 
-![Desktop](docs/screenshots/desktop.png)
+![Desktop](.github/screenshots/desktop.png)
 
 </div>
 
@@ -30,6 +30,8 @@ A thin frame around every screen, panels that grow out of it, and colours taken 
   toggles, notification history, colour scheme, power mode and a Pomodoro timer.
 - 🔎 **Launcher** – `Alt+Space` or a click on the bottom edge's middle: apps with their icons, `/` files, `=` maths, `>` system
   commands, `?` the web, and `:` the theme's actions (colour scheme, dark or light).
+- 📝 **Notes and tasks** – hover the top edge's right end: quick notes to pin or edit in place, and tasks to tick
+  off, shared with the Notes and Todo addons.
 - 🌄 **Wallpapers** – a picker for pictures in your folders or a [Wallpaper Engine](https://www.wallpaperengine.io)
   playlist.
 - 🎨 **Dynamic colours** – [matugen](https://github.com/InioX/matugen) turns the wallpaper into a Material You scheme
@@ -40,21 +42,25 @@ A thin frame around every screen, panels that grow out of it, and colours taken 
 
 | Dashboard | Media |
 |---|---|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Media](docs/screenshots/media.png) |
+| ![Dashboard](.github/screenshots/dashboard.png) | ![Media](.github/screenshots/media.png) |
 | **Performance** | **Weather** |
-| ![Performance](docs/screenshots/performance.png) | ![Weather](docs/screenshots/weather.png) |
+| ![Performance](.github/screenshots/performance.png) | ![Weather](.github/screenshots/weather.png) |
 | **Utilities** | **Wallpapers** |
-| ![Utilities](docs/screenshots/utilities.png) | ![Wallpapers](docs/screenshots/wallpapers.png) |
-| **Launcher** | |
-| ![Launcher](docs/screenshots/launcher.png) | |
+| ![Utilities](.github/screenshots/utilities.png) | ![Wallpapers](.github/screenshots/wallpapers.png) |
+| **Launcher** | **Small player** |
+| ![Launcher](.github/screenshots/launcher.png) | ![Small player](.github/screenshots/player.png) |
+| **Notes** | **Tasks** |
+| ![Notes](.github/screenshots/notes.png) | ![Tasks](.github/screenshots/tasks.png) |
+| **Welcome** | **Setup check** |
+| ![Welcome](.github/screenshots/welcome.png) | ![Setup check](.github/screenshots/setup.png) |
 
 | komorebi | Tray | Sound |
 |---|---|---|
-| ![komorebi](docs/screenshots/komorebi.png) | ![Tray](docs/screenshots/systray.png) | ![Sound](docs/screenshots/sound.png) |
+| ![komorebi](.github/screenshots/komorebi.png) | ![Tray](.github/screenshots/systray.png) | ![Sound](.github/screenshots/sound.png) |
 | **Network** | **Notifications** | **Clock** |
-| ![Network](docs/screenshots/network.png) | ![Notifications](docs/screenshots/notifications.png) | ![Clock](docs/screenshots/clock.png) |
+| ![Network](.github/screenshots/network.png) | ![Notifications](.github/screenshots/notifications.png) | ![Clock](.github/screenshots/clock.png) |
 
-![Power menu](docs/screenshots/power.png)
+![Power menu](.github/screenshots/power.png)
 
 ## 📦 Requirements
 
@@ -62,7 +68,8 @@ A thin frame around every screen, panels that grow out of it, and colours taken 
 - komorebi and whkd
 - Fonts: [Rubik](https://fonts.google.com/specimen/Rubik) and [Material Symbols Rounded](https://fonts.google.com/icons)
 - matugen – `cargo install matugen` (looked up on the `PATH`, then in `~/.cargo/bin`)
-- Optional: Wallpaper Engine, tacky-borders, and Claude Code signed in for the Claude card
+- Optional: Wallpaper Engine, tacky-borders, Claude Code signed in for the Claude card, and
+  [PawnIO](https://pawnio.eu) for the CPU temperature on AMD Ryzen (see below)
 
 ## 🚀 Install
 
@@ -73,17 +80,28 @@ yasbc reload
 
 Back up an existing `~\.config\yasb` first. The bars appear on every connected screen.
 
+## 👋 First start
+
+A welcome guide opens on the first start: it checks what the theme needs, picks the colours and the settings (the
+weather's place, units, clock, screen recorder and wallpaper source), shows where things are and offers the extras.
+After an update it shows what changed instead. The bar menu opens the guide, its settings and the changes again.
+The settings are kept in `%LOCALAPPDATA%\YASB\yasbelestia-settings.json`, so updates of the theme keep them.
+
+The version is `version` in [manifest.json](manifest.json) and the notes are in [changelog.json](changelog.json): for a
+new release, raise the one and add an entry to the other.
+
 ## ⌨️ Usage
 
 | Where / key | What |
 |---|---|
 | Top edge, middle | Dashboard |
+| Top edge, right end | Notes and tasks (click in the panel to type) |
 | Right edge, middle | Volume and brightness |
 | Right edge, bottom | Utilities |
 | `Alt+Space`, or a click on the bottom edge's middle | Launcher (`hotkey` and `openOnHover` in [FrameLauncher.qml](widgets/FrameLauncher/FrameLauncher.qml)) |
 | `Alt+Shift+U` | Session menu |
 | `Alt+B` | Wallpaper picker, on the screen under the pointer |
-| Right-click a bar | Bar menu |
+| Right-click a bar | Bar menu, with the welcome guide and what's new |
 
 ## 🌄 Wallpapers
 
@@ -94,6 +112,18 @@ Set `source` at the top of [FrameWallpapers.qml](widgets/FrameWallpapers/FrameWa
 | `auto` (default) | Wallpaper Engine when it is installed, folders otherwise |
 | `folders` | Pictures in `folders` (your Pictures folder when empty) |
 | `wallpaperengine` | The Wallpaper Engine playlist named in `playlist` (`YASB`; every wallpaper until it exists) |
+
+## 🌡️ CPU temperature
+
+Windows only gives the CPU temperature to administrators. On AMD Ryzen with [PawnIO](https://pawnio.eu) installed,
+
+```powershell
+& "$env:USERPROFILE\.config\yasb\widgets\FrameDashboard\cpu-temp.ps1" -Install
+```
+
+asks for administrator rights once, downloads PawnIO's signed `AMDFamily17` module, copies it and the script to
+`%ProgramFiles%\yasbelestia` and registers a startup task that runs the script as SYSTEM, writing the temperature
+there for the dashboard. `-Uninstall` removes both. Without it the dashboard leaves the temperature out.
 
 ## 🎨 Colours
 
@@ -114,7 +144,7 @@ path, the picture, the mode and the scheme, and git ignores it.
 ```
 config.yaml   bars and which widgets they hold
 layouts/      the frame, its shared popout and edge drawers, the bar menu
-themes/       matugen.qml (generated) and YASB's default yasb.qml
+themes/       matugen.qml, generated from the wallpaper
 widgets/      one folder per widget; Frame* are this theme's
 matugen/      templates and apply.ps1
 ```
@@ -124,8 +154,10 @@ Each widget's options are the properties at the top of its QML file.
 ## 💜 Credits
 
 - [Caelestia](https://github.com/caelestia-dots/shell), the design this follows
-- [YASB](https://github.com/amnweb/yasb) by amnweb: `FrameMenu.qml` is based on its bar menu, `HistoryGraph.qml` and
-  `PomodoroTimer.qml` come from its hwmonitor and pomodoro addons, and `amnweb.claudeusage` is its Claude Usage addon
+- [YASB](https://github.com/amnweb/yasb) by amnweb: `FrameMenu.qml` is based on its bar menu, and from its
+  [addons](https://github.com/amnweb/yasb-addons), `HistoryGraph.qml` comes from hwmonitor, `PomodoroTimer.qml` from
+  pomodoro, `claude-usage.ps1` from Claude Usage, and `NotesStore.qml` and `TodoStore.qml` from Notes and Todo, which
+  keep the same files, so those addons' widgets show the same notes and tasks
 
 ## 📄 License
 

@@ -4,9 +4,10 @@ import QtQuick
 import QtQuick.Controls
 import Yasb
 import Yasb.Bar
+import "../widgets/FrameWelcome"
 
 // The bar's right-click menu, YASB's own (Bar/BarMenu.qml) with its icons named for Material Symbols, the theme's
-// icon font. The rest is unchanged.
+// icon font, and the theme's welcome guide and notes of each version.
 // The bar's right-click menu. Qt keeps its popup windows inside the screen's work area, under the bar's
 // always-on-top window and resizes them while they animate, so the menu sits in a window of its own.
 Window {
@@ -107,6 +108,26 @@ Window {
             glyph: "screenshot_region"
             text: "Take Screenshot"
             onTriggered: barMenu.bar.context.screenshot()
+        }
+
+        MenuSeparator {}
+
+        ActionItem {
+            glyph: "waving_hand"
+            text: "Welcome Guide"
+            onTriggered: Welcome.openRequested("guide")
+        }
+
+        ActionItem {
+            glyph: "settings"
+            text: "Theme Settings"
+            onTriggered: Welcome.openRequested("settings")
+        }
+
+        ActionItem {
+            glyph: "new_releases"
+            text: "What's New"
+            onTriggered: Welcome.openRequested("changes")
         }
 
         MenuSeparator {}

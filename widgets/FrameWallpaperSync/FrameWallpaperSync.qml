@@ -2,9 +2,9 @@ import QtQuick
 import Yasb
 import Yasb.Bar
 
-// Keeps the theme in the wallpaper's colours, like Caelestia's dynamic scheme: it reads Windows' wallpaper (which
-// Wallpaper Engine also sets, as a picture of what it shows) every few seconds and runs matugen/apply.ps1 when it
-// changes. The script runs matugen with the scheme and mode picked in FrameUtilities (kept in matugen/scheme.txt),
+// Keeps the theme in the wallpaper's colours, like Caelestia's dynamic scheme: wallpaper-watch.ps1 reports Windows'
+// wallpaper (which Wallpaper Engine also sets, as a picture of what it shows) as soon as it changes, and this runs
+// matugen/apply.ps1 then. The script runs matugen with the scheme and mode picked in FrameUtilities (kept in matugen/scheme.txt),
 // which writes themes/matugen.qml and recolours tacky-borders.
 // It takes no room on the bar.
 Item {
@@ -14,9 +14,6 @@ Item {
     // On every screen's bar, but only the main screen's runs matugen
     readonly property bool primary: Qt.application.screens.length > 0 && Qt.application.screens[0].name === bar.screenName
 
-    // Seconds between looks at the wallpaper
-    // Wallpaper Engine itself takes about 6 s to update Windows' wallpaper after a change
-    property int checkInterval: 1
     property string script: decodeURIComponent(Qt.resolvedUrl("../../matugen/apply.ps1").toString().replace("file:///", ""))
 
     property string wallpaper: ""
@@ -24,18 +21,26 @@ Item {
     implicitWidth: 0
     implicitHeight: 0
 
+    // One process for as long as YASB runs, waiting on Windows' notice of a change: a line for each wallpaper
     Process {
-        command: ["reg", "query", "HKCU\\Control Panel\\Desktop", "/v", "WallPaper"]
-        interval: sync.checkInterval * 1000
-        active: sync.primary
-        onFinished: {
-            const match = /WallPaper\s+REG_SZ\s+(.+)/.exec(output)
-            const path = match ? match[1].trim() : ""
+        id: watch
+
+        command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+            decodeURIComponent(Qt.resolvedUrl("wallpaper-watch.ps1").toString().replace("file:///", ""))]
+        format: "lines"
+        onReceived: value => {
+            const path = String(value).trim()
             if (path !== "" && path !== sync.wallpaper) {
                 sync.wallpaper = path
                 generate.run()
             }
         }
+        onFailed: console.warn("The wallpaper watch stopped:", error)
+    }
+
+    Component.onCompleted: {
+        if (primary)
+            watch.run()
     }
 
     Process {

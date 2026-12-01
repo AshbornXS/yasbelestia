@@ -113,16 +113,11 @@ Item {
     }
 
     // Reads the scheme and mode the utilities panel saved
-    Process {
-        id: readScheme
-
-        command: ["cmd.exe", "/c", "type", launcher.themeScript.replace("apply.ps1", "scheme.txt").replace(/\//g, "\\")]
-        onFinished: {
-            const [savedScheme, savedMode] = String(output).trim().split(/\s+/)
-            if (savedScheme && savedMode) {
-                launcher.scheme = savedScheme
-                launcher.mode = savedMode
-            }
+    function readScheme() {
+        const [savedScheme, savedMode] = FileStore.read(Qt.resolvedUrl("../../matugen/scheme.txt")).trim().split(/\s+/)
+        if (savedScheme && savedMode) {
+            scheme = savedScheme
+            mode = savedMode
         }
     }
 
@@ -182,7 +177,7 @@ Item {
         panel.framesUntilHidden = 0
         field.text = ""
         search.search("")
-        readScheme.run()
+        readScheme()
         list.currentIndex = 0
         panel.place()
         panel.show()

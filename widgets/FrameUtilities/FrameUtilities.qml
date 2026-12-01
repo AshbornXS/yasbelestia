@@ -8,6 +8,7 @@ import Yasb
 import Yasb.Bar
 import Yasb.Themes
 import "../../layouts"
+import "../FrameWelcome"
 
 // Caelestia's utilities: quick toggles, a Pomodoro timer and the power mode in a panel that grows out of the lower end of a side bar
 // while the pointer rests there. Wi-Fi hides on PCs without it.
@@ -20,8 +21,12 @@ Item {
     // Length of the stretch at the bar's end that opens the panel, in pixels
     property int hoverLength: 160
     property int toggleSize: 48
-    // Which recorder the record toggle drives: nvidia (Alt+F9) or windows (Xbox Game Bar, Win+Alt+R)
-    property string recorder: "nvidia"
+    // Which recorder the record toggle drives: nvidia (Alt+F9), obs (through OBS's WebSocket server, which has to be
+    // on in Tools > WebSocket Server Settings) or windows (Xbox Game Bar, Win+Alt+R)
+    property string recorder: ThemeSettings.recorder
+    // The password of OBS's WebSocket server; "" when its authentication is off. Set in the welcome guide's settings,
+    // which keep it out of the theme's files
+    property string obsPassword: ThemeSettings.obsPassword
     // Whether a recording was started from here; the recorders don't report it, so it can drift if one is
     // started or stopped elsewhere
     property bool recording: false
@@ -143,15 +148,11 @@ Item {
     }
 
     // Reads the saved scheme and mode once
-    Process {
-        command: ["cmd.exe", "/c", "type", utilities.themeScript.replace("apply.ps1", "scheme.txt").replace(/\//g, "\\")]
-        Component.onCompleted: run()
-        onFinished: {
-            const [savedScheme, savedMode] = String(output).trim().split(/\s+/)
-            if (savedScheme && savedMode) {
-                utilities.scheme = savedScheme
-                utilities.mode = savedMode
-            }
+    Component.onCompleted: {
+        const [savedScheme, savedMode] = FileStore.read(Qt.resolvedUrl("../../matugen/scheme.txt")).trim().split(/\s+/)
+        if (savedScheme && savedMode) {
+            scheme = savedScheme
+            mode = savedMode
         }
     }
 
@@ -177,6 +178,16 @@ Item {
 
         command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand",
             "JABrACAAPQAgAEEAZABkAC0AVAB5AHAAZQAgAC0ATQBlAG0AYgBlAHIARABlAGYAaQBuAGkAdABpAG8AbgAgACcAWwBEAGwAbABJAG0AcABvAHIAdAAoACIAdQBzAGUAcgAzADIALgBkAGwAbAAiACkAXQAgAHAAdQBiAGwAaQBjACAAcwB0AGEAdABpAGMAIABlAHgAdABlAHIAbgAgAHYAbwBpAGQAIABrAGUAeQBiAGQAXwBlAHYAZQBuAHQAKABiAHkAdABlACAAdgAsACAAYgB5AHQAZQAgAHMALAAgAHUAaQBuAHQAIABmACwAIABTAHkAcwB0AGUAbQAuAFUASQBuAHQAUAB0AHIAIABlACkAOwAgAFsARABsAGwASQBtAHAAbwByAHQAKAAiAGsAZQByAG4AZQBsADMAMgAuAGQAbABsACIAKQBdACAAcAB1AGIAbABpAGMAIABzAHQAYQB0AGkAYwAgAGUAeAB0AGUAcgBuACAAdQBpAG4AdAAgAFMAZQB0AFQAaAByAGUAYQBkAEUAeABlAGMAdQB0AGkAbwBuAFMAdABhAHQAZQAoAHUAaQBuAHQAIABmACkAOwAnACAALQBOAGEAbQBlACAASwAgAC0ATgBhAG0AZQBzAHAAYQBjAGUAIABZACAALQBQAGEAcwBzAFQAaAByAHUAOwAgAHcAaABpAGwAZQAgACgAJAB0AHIAdQBlACkAIAB7ACAAWwB2AG8AaQBkAF0AJABrADoAOgBTAGUAdABUAGgAcgBlAGEAZABFAHgAZQBjAHUAdABpAG8AbgBTAHQAYQB0AGUAKAAwAHgAOAAwADAAMAAwADAAMAAzACkAOwAgAFMAdABhAHIAdAAtAFMAbABlAGUAcAAgAC0AUwBlAGMAbwBuAGQAcwAgADMAMAAgAH0A"]
+    }
+
+    // OBS reports whether it records, so with it the toggle shows the real state
+    Loader {
+        id: obs
+
+        active: utilities.recorder === "obs"
+        sourceComponent: ObsStudio {
+            password: utilities.obsPassword
+        }
     }
 
     // Presses the recorder's start/stop shortcut: Alt+F9 for NVIDIA, Win+Alt+R for the Xbox Game Bar
@@ -540,8 +551,12 @@ Item {
                         Toggle {
                             glyph: "screen_record"
                             name: qsTr("Record")
-                            on: utilities.recording
+                            on: utilities.recorder === "obs" ? obs.item?.recording?.active ?? false : utilities.recording
                             onClicked: {
+                                if (utilities.recorder === "obs") {
+                                    obs.item?.toggleRecord()
+                                    return
+                                }
                                 utilities.recording = !utilities.recording
                                 recordKeys.run()
                             }

@@ -8,6 +8,8 @@ import QtQuick.Shapes
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
+import "../../layouts"
+import "../FrameWelcome"
 
 // A dashboard that grows down out of a top bar, like Caelestia's: weather, you, the time, a calendar, CPU, memory and
 // GPU, and what's playing. Resting the pointer on the middle of the bar opens it until the pointer leaves; the hotkey
@@ -24,7 +26,7 @@ Item {
     property int closeDelay: 300
     property string locationId: "weather"
     // metric or imperial
-    property string units: "metric"
+    property string units: ThemeSettings.units
     property string windowManager: "komorebi"
     // The curves where the panel meets the bar, its bottom corners and the space around its contents
     property real fillet: 18
@@ -55,9 +57,43 @@ Item {
     property int middleColumn: 300
     property date now: new Date()
     // Follows Windows' short time format: an H in it means 24-hour time
-    property bool use24Hour: Qt.locale().timeFormat(Locale.ShortFormat).indexOf("H") >= 0
+    property bool use24Hour: ThemeSettings.use24Hour
     // The tab shown; it stays when the dashboard closes
     property int currentTab: 0
+    // Whether the small player under the top bar's middle shows while the dashboard is closed, kept across restarts
+    readonly property string mediaPinFile: "%LOCALAPPDATA%/YASB/yasbelestia-media-pin.txt"
+    property bool mediaPinned: FileStore.read(mediaPinFile).trim() === "true"
+    // The small player and the notification cards show on the main screen only
+    readonly property bool primary: Qt.application.screens.length > 0 && Qt.application.screens[0].name === bar.screenName
+    readonly property bool miniShown: mediaPinned && primary && player.available && !panel.visible
+        && (bar.Window.window?.visible ?? true)
+    // The player's app icon, from its window: "" when it has none open
+    readonly property string sourceIcon: (windowList.item?.windows ?? [])
+        .find(w => w.process.toLowerCase() === player.process.toLowerCase())?.icon ?? ""
+
+    function togglePin() {
+        mediaPinned = !mediaPinned
+        FileStore.write(mediaPinFile, String(mediaPinned))
+    }
+
+    onMiniShownChanged: miniShown ? mini.open(false) : mini.close()
+
+    // Already pinned at startup: opened once the bar has its place on the screen
+    Timer {
+        interval: 1500
+        running: true
+        onTriggered: {
+            if (dashboard.miniShown)
+                mini.open(false)
+        }
+    }
+
+    Loader {
+        id: windowList
+
+        active: panel.visible || dashboard.miniShown
+        sourceComponent: WindowList {}
+    }
     readonly property var tabs: [
         { name: qsTr("Dashboard"), glyph: "dashboard" },
         { name: qsTr("Media"), glyph: "music_note" },
@@ -184,6 +220,28 @@ Item {
         id: player
 
         positionInterval: 1000
+        onThumbnailChanged: dashboard.coverTries = 0
+    }
+
+    // YASB can be asked for a cover before it has it, right after starting; the request fails and isn't made again,
+    // so a failed cover is asked for again, a second later, a few times
+    property bool coverBlank: false
+    property int coverTries: 0
+
+    function coverFailed(status: int) {
+        if (status === Image.Error && coverTries < 5 && !coverRetry.running)
+            coverRetry.start()
+    }
+
+    Timer {
+        id: coverRetry
+
+        interval: 1000
+        onTriggered: {
+            dashboard.coverTries++
+            dashboard.coverBlank = true
+            dashboard.coverBlank = false
+        }
     }
 
     // Lyrics from lrclib.net for what's playing, sent the track's title and artist: each line with its time in
@@ -360,9 +418,9 @@ Item {
         onTriggered: dashboard.playhead = dashboard.estimate()
     }
 
-    // Claude's plan limits from Claude Code's sign-in, through the amnweb.claudeusage addon's script (it asks
+    // Claude's plan limits from Claude Code's sign-in, through the amnweb.claudeusage addon's script, claude-usage.ps1 (it asks
     // api.anthropic.com and caches the answer), read every 5 minutes while the dashboard shows
-    readonly property string claudeScript: decodeURIComponent(Qt.resolvedUrl("../amnweb.claudeusage/claude_usage.ps1")
+    readonly property string claudeScript: decodeURIComponent(Qt.resolvedUrl("claude-usage.ps1")
         .toString().replace(/^file:\/\/\/(?=[A-Za-z]:)/, "").replace(/^file:/, ""))
     readonly property var claudeLimits: (claudeUsage.data?.limits ?? []).map(limit => ({
         name: limit.key === "five_hour" ? qsTr("5 hours") : limit.key === "seven_day" ? qsTr("7 days") : limit.name,
@@ -413,6 +471,8 @@ Item {
     property list<real> downloadHistory: []
     property list<real> uploadHistory: []
     property int historyLength: 60
+    // The CPU temperature cpu-temp.ps1 writes as "<degrees C> <unix seconds>"; "" while there is no fresh one
+    property string cpuTemp: ""
 
     function sample(list: list<real>, value: real): list<real> {
         const next = Array.from(list)
@@ -442,6 +502,9 @@ Item {
             dashboard.memoryHistory = dashboard.sample(dashboard.memoryHistory, readings.memory.data?.virtual?.percent ?? 0)
             dashboard.downloadHistory = dashboard.sample(dashboard.downloadHistory, readings.network.data?.downloadRate ?? 0)
             dashboard.uploadHistory = dashboard.sample(dashboard.uploadHistory, readings.network.data?.uploadRate ?? 0)
+            const tempFile = "%ProgramFiles%/yasbelestia/cpu-temp.txt"
+            const [celsius, written] = (FileStore.exists(tempFile) ? FileStore.read(tempFile) : "").trim().split(" ").map(Number)
+            dashboard.cpuTemp = Date.now() / 1000 - written < 10 ? `${Math.round(celsius)} °C` : ""
         }
     }
 
@@ -1489,7 +1552,9 @@ Item {
                                 width: 112
                                 height: 112
                                 visible: false
-                                source: player.thumbnail
+                                source: dashboard.coverBlank ? "" : player.thumbnail
+                                cache: false
+                                onStatusChanged: dashboard.coverFailed(status)
                                 sourceSize: Qt.size(224, 224)
                                 fillMode: Image.PreserveAspectCrop
                             }
@@ -1583,99 +1648,107 @@ Item {
                         spacing: 24
 
                         // A round cover with the music's bands rising around it
-                        Item {
-                            id: coverArea
-
-                            readonly property real coverSize: 200
-                            readonly property real reach: 44
-                            readonly property int bands: 64
-
+                        ColumnLayout {
                             Layout.alignment: Qt.AlignVCenter
-                            implicitWidth: coverSize + 2 * (reach + 6)
-                            implicitHeight: implicitWidth
+                            spacing: 4
 
-                            AudioLevels {
-                                id: visualizer
+                            // A round cover with the music's bands rising around it
+                            Item {
+                                id: coverArea
 
-                                bands: coverArea.bands
-                                running: panel.visible && dashboard.currentTab === 1
-                            }
+                                readonly property real coverSize: 176
+                                readonly property real reach: 36
+                                readonly property int bands: 64
 
-                            Repeater {
-                                model: coverArea.bands
+                                implicitWidth: coverSize + 2 * (reach + 6)
+                                implicitHeight: implicitWidth
 
-                                delegate: Rectangle {
-                                    id: band
+                                AudioLevels {
+                                    id: visualizer
 
-                                    required property int index
-                                    readonly property real center: coverArea.width / 2
+                                    bands: coverArea.bands
+                                    running: panel.visible && dashboard.currentTab === 1
+                                }
 
-                                    width: 4
-                                    height: 4 + (visualizer.levels[index] ?? 0) * coverArea.reach
-                                    radius: 2
-                                    color: dashboard.accentColor
-                                    opacity: 0.75
-                                    x: center - width / 2
-                                    y: center - coverArea.coverSize / 2 - 6 - height
-                                    transform: Rotation {
-                                        origin.x: band.width / 2
-                                        origin.y: band.center - band.y
-                                        angle: band.index * 360 / coverArea.bands
+                                Repeater {
+                                    model: coverArea.bands
+
+                                    delegate: Rectangle {
+                                        id: band
+
+                                        required property int index
+                                        readonly property real center: coverArea.width / 2
+
+                                        width: 4
+                                        height: 4 + (visualizer.levels[index] ?? 0) * coverArea.reach
+                                        radius: 2
+                                        color: dashboard.accentColor
+                                        opacity: 0.75
+                                        x: center - width / 2
+                                        y: center - coverArea.coverSize / 2 - 6 - height
+                                        transform: Rotation {
+                                            origin.x: band.width / 2
+                                            origin.y: band.center - band.y
+                                            angle: band.index * 360 / coverArea.bands
+                                        }
                                     }
                                 }
-                            }
 
-                            Item {
-                                anchors.centerIn: parent
-                                width: coverArea.coverSize
-                                height: coverArea.coverSize
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: width / 2
-                                color: dashboard.cardColor
-                                visible: bigCover.status !== Image.Ready
-
-                                Label {
+                                Item {
                                     anchors.centerIn: parent
-                                    text: "music_note"
-                                    color: dashboard.tertiaryColor
-                                    font.family: dashboard.iconFont.family
-                                    font.pixelSize: 56
+                                    width: coverArea.coverSize
+                                    height: coverArea.coverSize
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: width / 2
+                                    color: dashboard.cardColor
+                                    visible: bigCover.status !== Image.Ready
+
+                                    Label {
+                                        anchors.centerIn: parent
+                                        text: "music_note"
+                                        color: dashboard.tertiaryColor
+                                        font.family: dashboard.iconFont.family
+                                        font.pixelSize: 56
+                                    }
                                 }
-                            }
 
-                            Image {
-                                id: bigCover
+                                Image {
+                                    id: bigCover
 
-                                anchors.fill: parent
-                                visible: false
-                                source: player.thumbnail
-                                sourceSize: Qt.size(440, 440)
-                                fillMode: Image.PreserveAspectCrop
-                            }
+                                    anchors.fill: parent
+                                    visible: false
+                                    source: dashboard.coverBlank ? "" : player.thumbnail
+                                    cache: false
+                                    onStatusChanged: dashboard.coverFailed(status)
+                                    sourceSize: Qt.size(440, 440)
+                                    fillMode: Image.PreserveAspectCrop
+                                }
 
-                            Rectangle {
-                                id: bigCoverMask
+                                Rectangle {
+                                    id: bigCoverMask
 
-                                anchors.fill: parent
-                                radius: width / 2
-                                visible: false
-                                layer.enabled: true
-                            }
+                                    anchors.fill: parent
+                                    radius: width / 2
+                                    visible: false
+                                    layer.enabled: true
+                                }
 
-                            MultiEffect {
-                                anchors.fill: parent
-                                source: bigCover
-                                visible: bigCover.status === Image.Ready
-                                maskEnabled: true
-                                maskSource: bigCoverMask
-                            }
+                                MultiEffect {
+                                    anchors.fill: parent
+                                    source: bigCover
+                                    visible: bigCover.status === Image.Ready
+                                    maskEnabled: true
+                                    maskSource: bigCoverMask
+                                }
+                                }
                             }
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 300
                             Layout.fillHeight: true
                             Layout.rightMargin: 8
                             spacing: 4
@@ -1684,23 +1757,109 @@ Item {
                                 Layout.fillHeight: true
                             }
 
-                            Label {
+                            // Where the sound comes from, and the pin that keeps the small player under the top bar
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.bottomMargin: 10
+                                visible: player.available
+                                spacing: 8
+
+                                Rectangle {
+                                    implicitWidth: sourceRow.implicitWidth + 20
+                                    implicitHeight: 28
+                                    radius: height / 2
+                                    color: dashboard.cardColor
+
+                                    Row {
+                                        id: sourceRow
+
+                                        anchors.centerIn: parent
+                                        spacing: 6
+
+                                        Image {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            visible: dashboard.sourceIcon !== ""
+                                            width: 16
+                                            height: 16
+                                            sourceSize: Qt.size(32, 32)
+                                            source: dashboard.sourceIcon
+                                        }
+                                        Label {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            visible: dashboard.sourceIcon === ""
+                                            text: "music_note"
+                                            color: dashboard.secondaryColor
+                                            font.family: dashboard.iconFont.family
+                                            font.pixelSize: 16
+                                        }
+                                        Label {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: player.appName || player.process.replace(/\.exe$/i, "")
+                                            color: dashboard.secondaryColor
+                                            font.pixelSize: 12
+                                        }
+                                    }
+                                }
+
+                                Item {
+                                    Layout.fillWidth: true
+                                }
+
+                                Rectangle {
+                                    implicitWidth: pinRow.implicitWidth + 20
+                                    implicitHeight: 28
+                                    radius: height / 2
+                                    color: dashboard.mediaPinned ? dashboard.accentColor
+                                        : pinHover.hovered ? dashboard.trackColor : dashboard.cardColor
+
+                                    Row {
+                                        id: pinRow
+
+                                        anchors.centerIn: parent
+                                        spacing: 4
+
+                                        Label {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: "push_pin"
+                                            color: dashboard.mediaPinned ? dashboard.textOnAccentColor : dashboard.secondaryColor
+                                            font.family: dashboard.iconFont.family
+                                            font.pixelSize: 15
+                                        }
+                                        Label {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: dashboard.mediaPinned ? qsTr("Pinned") : qsTr("Pin")
+                                            color: dashboard.mediaPinned ? dashboard.textOnAccentColor : dashboard.secondaryColor
+                                            font.pixelSize: 12
+                                            font.weight: 600
+                                        }
+                                    }
+
+                                    HoverHandler {
+                                        id: pinHover
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    TapHandler {
+                                        onTapped: dashboard.togglePin()
+                                    }
+                                }
+                            }
+
+                            Text {
                                 Layout.fillWidth: true
                                 text: player.available ? player.title : qsTr("Nothing playing")
-                                font.pixelSize: 22
+                                color: dashboard.textColor
+                                font.family: dashboard.font.family
+                                font.pixelSize: 24
                                 font.weight: 700
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WordWrap
+                                maximumLineCount: 2
+                                elide: Text.ElideRight
                             }
 
                             Label {
                                 Layout.fillWidth: true
-                                visible: player.available && player.albumTitle !== ""
-                                text: player.albumTitle
-                                color: dashboard.secondaryColor
-                                font.pixelSize: 13
-                            }
-
-                            Label {
-                                Layout.fillWidth: true
+                                Layout.topMargin: 2
                                 visible: player.available
                                 text: player.artist
                                 color: dashboard.accentColor
@@ -1710,10 +1869,10 @@ Item {
 
                             Label {
                                 Layout.fillWidth: true
-                                visible: player.available
-                                text: qsTr("via %1").arg(player.appName)
-                                color: dashboard.tertiaryColor
-                                font.pixelSize: 11
+                                visible: player.available && player.albumTitle !== ""
+                                text: player.albumTitle
+                                color: dashboard.secondaryColor
+                                font.pixelSize: 12
                             }
 
                             // Shows where a drag would seek to until the button is released
@@ -1870,7 +2029,7 @@ Item {
                             }
 
                             Layout.fillHeight: true
-                            implicitWidth: 320
+                            implicitWidth: 300
                             implicitHeight: 300
                             clip: true
 
@@ -2013,8 +2172,9 @@ Item {
                             value: reading?.percent.total ?? 0
                             details: [
                                 `${((reading?.freq.current ?? 0) / 1000).toFixed(2)} GHz`,
+                                dashboard.cpuTemp,
                                 qsTr("%1 cores · %2 threads").arg(reading?.cores.physical ?? 0).arg(reading?.cores.total ?? 0)
-                            ]
+                            ].filter(line => line !== "")
                         }
 
                         Gauge {
@@ -2436,6 +2596,116 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // The pinned player, small like a phone's island: the cover, the title and the music's bands,
+    // grown out of the top bar's middle while the dashboard is closed. A click plays or pauses
+    FrameDrawer {
+        id: mini
+
+        bar: dashboard.bar
+        keepOpen: true
+        padding: 6
+        fillet: 12
+        cornerRadius: 18
+        title: "Frame Media"
+
+        RowLayout {
+            spacing: 10
+
+            Item {
+                implicitWidth: 24
+                implicitHeight: 24
+
+                Rectangle {
+                    anchors.fill: parent
+                    // Follows the island's corners: its radius less the padding
+                    radius: mini.cornerRadius - mini.padding
+                    color: dashboard.cardColor
+                    visible: miniCover.status !== Image.Ready
+                }
+
+                Image {
+                    id: miniCover
+
+                    anchors.fill: parent
+                    visible: false
+                    source: dashboard.coverBlank ? "" : player.thumbnail
+                    cache: false
+                    onStatusChanged: dashboard.coverFailed(status)
+                    sourceSize: Qt.size(48, 48)
+                    fillMode: Image.PreserveAspectCrop
+                }
+
+                Rectangle {
+                    id: miniCoverMask
+
+                    anchors.fill: parent
+                    radius: mini.cornerRadius - mini.padding
+                    visible: false
+                    layer.enabled: true
+                }
+
+                MultiEffect {
+                    anchors.fill: parent
+                    source: miniCover
+                    visible: miniCover.status === Image.Ready
+                    maskEnabled: true
+                    maskSource: miniCoverMask
+                }
+            }
+
+            // A fixed width, so the island keeps its size from track to track
+            Label {
+                Layout.preferredWidth: 260
+                horizontalAlignment: Text.AlignHCenter
+                text: {
+                    const escape = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                    return player.artist === "" ? escape(player.title)
+                        : `${escape(player.title)}<font color="${dashboard.secondaryColor}"> · ${escape(player.artist)}</font>`
+                }
+                textFormat: Text.StyledText
+                elide: Text.ElideRight
+                font.pixelSize: 12
+                font.weight: 600
+            }
+
+            // The bands, rising from the middle both ways
+            Row {
+                id: cava
+
+                readonly property int bands: 6
+
+                Layout.alignment: Qt.AlignVCenter
+                Layout.rightMargin: 4
+                spacing: 2
+
+                AudioLevels {
+                    id: miniLevels
+
+                    bands: cava.bands
+                    running: mini.visible && player.playing
+                }
+
+                Repeater {
+                    model: cava.bands
+
+                    Rectangle {
+                        required property int index
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 2
+                        height: 2 + (miniLevels.levels[index] ?? 0) * 14
+                        radius: 1
+                        color: dashboard.accentColor
+                    }
+                }
+            }
+        }
+
+        TapHandler {
+            onTapped: player.playPause()
         }
     }
 }

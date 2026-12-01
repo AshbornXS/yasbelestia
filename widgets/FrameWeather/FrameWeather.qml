@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
+import "../FrameWelcome"
 
 // The weather's picture over the temperature, for a vertical bar. Now and the next days show in the bar's shared
 // panel. It saves `place` under locationId, which FrameDashboard reads too; with no place it shows the one saved
@@ -20,7 +21,7 @@ Item {
     // ({ name: "Lisbon", region: "Lisbon", country: "Portugal", latitude: 38.72, longitude: -9.14 }); null keeps the saved one
     property var place: null
     // metric or imperial
-    property string units: "metric"
+    property string units: ThemeSettings.units
     property int forecastDays: 5
     property int iconSize: 20
     property color textColor: theme.colors.text

@@ -1,3 +1,4 @@
+# From the amnweb.claudeusage addon (MIT, github.com/amnweb/yasb-addons), unchanged
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('usage', 'history', 'status')]

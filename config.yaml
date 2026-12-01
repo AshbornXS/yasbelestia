@@ -38,11 +38,16 @@ bars:
     reserve_space: true
     widgets:
       # These take no room: hovering this bar's middle grows the dashboard down out of it; the wallpaper sync
-      # recolours the theme when the wallpaper changes; Alt+B grows the wallpaper picker on the screen under the pointer
+      # recolours the theme when the wallpaper changes; Alt+B grows the wallpaper picker on the screen under the pointer;
+      # the welcome guide shows on the first start and the notes of each new version after an update
       center:
         - FrameDashboard
         - FrameWallpaperSync
         - FrameWallpapers
+        - FrameWelcome
+      # Hovering its right end grows notes and tasks down out of it
+      right:
+        - FrameNotes
   frame-right:
     layout: frame
     screens:

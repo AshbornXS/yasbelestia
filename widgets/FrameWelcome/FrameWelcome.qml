@@ -532,6 +532,17 @@ Item {
             }
         }
 
+        // The name in the middle, over the panels growing behind it
+        Label {
+            z: 1
+            x: mini.side + (mini.width - mini.side - mini.edge - width) / 2
+            anchors.verticalCenter: parent.verticalCenter
+            text: "yasbelestia"
+            font.pixelSize: mini.width * 0.085
+            font.weight: 700
+            wrapMode: Text.NoWrap
+        }
+
         // Workspaces and the clock on the left bar
         Column {
             x: (mini.side - 6) / 2

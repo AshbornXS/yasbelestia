@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src=".github/screenshots/logo.gif" alt="yasbelestia" width="520">
+
 # yasbelestia
 
 **A [Caelestia](https://github.com/caelestia-dots/shell)-style shell for Windows, built on [YASB](https://github.com/amnweb/yasb) 3.0**
@@ -52,7 +54,7 @@ A thin frame around your screen, panels that grow out of it, and colours taken f
 | **Notes** | **Tasks** |
 | ![Notes](.github/screenshots/notes.png) | ![Tasks](.github/screenshots/tasks.png) |
 | **Welcome** | **Setup check** |
-| ![Welcome](.github/screenshots/welcome.png) | ![Setup check](.github/screenshots/setup.png) |
+| ![Welcome](.github/screenshots/welcome.gif) | ![Setup check](.github/screenshots/setup.png) |
 
 | komorebi | Tray | Sound |
 |---|---|---|

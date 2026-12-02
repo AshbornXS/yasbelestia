@@ -1,0 +1,49 @@
+name: Feature request
+description: An idea for something new in the theme, or a change to what is there
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: checkboxes
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the open and closed issues and nobody asked for this yet.
+          required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part of the theme
+      options:
+        - Bar or frame
+        - Dashboard
+        - Small media player
+        - Launcher
+        - Notes and tasks
+        - Notifications and toasts
+        - Utilities (screenshot, recorder)
+        - Wallpapers and colours (matugen)
+        - Weather
+        - Welcome guide and settings
+        - Komorebi workspaces
+        - Something new
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The need behind the idea. What can you not do now, or what is hard to do?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How it could work. A sketch, a screenshot or a link to Caelestia or another setup helps.
+    validations:
+      required: true
+  - type: textarea
+    id: other
+    attributes:
+      label: Other ways
+      description: Other ways to get the same result that you thought of.

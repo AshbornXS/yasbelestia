@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: YASB itself
+    url: https://github.com/amnweb/yasb/issues
+    about: For a problem in YASB and not in this theme, open an issue on YASB's own repository.

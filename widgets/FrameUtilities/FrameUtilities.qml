@@ -729,6 +729,8 @@ Item {
             // Pomodoro: the part's time left in a ring, its controls and today's focus
             Rectangle {
                 Layout.fillWidth: true
+                // Its row's width counts in the panel's, so the controls stay inside with wider fonts or texts
+                implicitWidth: pomodoroRow.implicitWidth + 28
                 implicitHeight: pomodoroRow.implicitHeight + 28
                 radius: 18
                 color: utilities.cardColor
@@ -835,7 +837,9 @@ Item {
                     Toggle {
                         glyph: "restart_alt"
                         name: qsTr("Reset")
-                        visible: PomodoroTimer.started
+                        // Dimmed, not hidden, so the panel keeps its width when a session starts
+                        enabled: PomodoroTimer.started
+                        opacity: enabled ? 1 : 0.4
                         onClicked: PomodoroTimer.reset()
                     }
                 }

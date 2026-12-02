@@ -1,8 +1,11 @@
 # What the theme uses, for the welcome guide, as JSON: whether each program is installed. The fonts are checked in QML.
 param([string]$Engine = 'C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine')
+$ErrorActionPreference = 'SilentlyContinue'
 
 function Found($name) { [bool](Get-Command $name -ErrorAction SilentlyContinue) }
 
+Add-Type -AssemblyName System.Drawing
+$fonts = (New-Object System.Drawing.Text.InstalledFontCollection).Families.Name
 $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
 [ordered]@{
     komorebi = Found 'komorebic'
@@ -12,4 +15,6 @@ $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Ob
     amd = [bool]($cpu -and $cpu.Manufacturer -match 'AMD')
     pawnio = Test-Path (Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll')
     cpuTemp = Test-Path (Join-Path $env:ProgramFiles 'yasbelestia\cpu-temp.ps1')
+    # In Windows itself; the theme loads its own copies either way
+    fonts = ($fonts -contains 'Rubik') -and ($fonts -contains 'Material Symbols Rounded')
 } | ConvertTo-Json -Compress

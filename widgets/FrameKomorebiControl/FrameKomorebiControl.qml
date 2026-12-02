@@ -300,8 +300,13 @@ Item {
         }
     }
 
-    implicitWidth: icon.implicitWidth
-    implicitHeight: icon.implicitHeight + 8
+    // Hidden without komorebi: shown once it runs or komorebic answers
+    readonly property bool installed: running || version !== ""
+
+    implicitWidth: installed ? icon.implicitWidth : 0
+    implicitHeight: installed ? icon.implicitHeight + 8 : 0
+    visible: installed
+    Component.onCompleted: versionCheck.run()
 
     KomorebiWorkspacesModel {
         id: komorebi

@@ -33,6 +33,17 @@ Bar {
         bar: frame
     }
 
+    // The theme's fonts from its fonts folder, so nothing needs installing. A loaded font is there for every widget
+    // and bar by its name; the first bar loads it, the others find it already there.
+    readonly property var fontFamilies: Qt.fontFamilies()
+    property FontLoader textFont: FontLoader {
+        source: frame.fontFamilies.includes("Rubik") ? "" : Qt.resolvedUrl("../fonts/Rubik-VariableFont_wght.ttf")
+    }
+    property FontLoader iconFont: FontLoader {
+        source: frame.fontFamilies.includes("Material Symbols Rounded") ? ""
+            : Qt.resolvedUrl("../fonts/MaterialSymbolsRounded.ttf")
+    }
+
     // The widget with a popout at a point in the window, or null. A widget can list `popoutParts`, items with a popout
     // of their own, such as each icon of a group; the panel then shows the part under the pointer, beside it
     function popoutWidgetAt(position: point): Item {

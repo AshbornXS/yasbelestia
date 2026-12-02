@@ -4,7 +4,7 @@
 
 **A [Caelestia](https://github.com/caelestia-dots/shell)-style shell for Windows, built on [YASB](https://github.com/amnweb/yasb) 3.0**
 
-A thin frame around every screen, panels that grow out of it, and colours taken from your wallpaper.
+A thin frame around your screen, panels that grow out of it, and colours taken from your wallpaper.
 
 [![YASB](https://img.shields.io/badge/YASB-3.0%20alpha-8aadf4?style=for-the-badge&logo=qt&logoColor=white)](https://github.com/amnweb/yasb)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=for-the-badge&logo=windows11&logoColor=white)](https://www.microsoft.com/windows)
@@ -18,7 +18,7 @@ A thin frame around every screen, panels that grow out of it, and colours taken 
 
 ## ✨ Features
 
-- 🖼️ **Frame** – four bars per screen drawn as one frame with rounded inner corners, on every screen.
+- 🖼️ **Frame** – four bars drawn as one frame with rounded inner corners, on the main screen or on every screen.
 - 🧩 **Workspaces** – [komorebi](https://github.com/LGUG2Z/komorebi) workspaces as pills; the active one shows its
   windows' icons. Above them, a live drawing of the layout that opens a layout picker and start/stop/reload/pause.
 - 🪟 **Active window** – icon and title, with a live thumbnail on hover.
@@ -66,7 +66,10 @@ A thin frame around every screen, panels that grow out of it, and colours taken 
 
 - YASB 3.0 (the QML rewrite, alpha)
 - komorebi and whkd
-- Fonts: [Rubik](https://fonts.google.com/specimen/Rubik) and [Material Symbols Rounded](https://fonts.google.com/icons)
+- Fonts: [Rubik](https://fonts.google.com/specimen/Rubik) and [Material Symbols Rounded](https://fonts.google.com/icons),
+  included in `fonts/` and loaded from there, so there's nothing to install. The welcome guide can also install them in
+  Windows for your user, for other apps
+- Windows' "Automatically hide the taskbar" on, as the frame takes the taskbar's place (the guide turns it on)
 - matugen – `cargo install matugen` (looked up on the `PATH`, then in `~/.cargo/bin`)
 - Optional: Wallpaper Engine, tacky-borders, Claude Code signed in for the Claude card, and
   [PawnIO](https://pawnio.eu) for the CPU temperature on AMD Ryzen (see below)
@@ -78,8 +81,8 @@ yasbc addons install https://github.com/AshbornXS/yasbelestia
 ```
 
 It replaces your config folder, which YASB first saves as a ZIP file in `~\.config\yasb-backups`, and restarts YASB.
-YASB warns first, as the theme isn't in YASB's reviewed addons. The bars appear on every connected screen, and the
-welcome guide opens. Update it with `yasbc addons update ashbornxs.yasbelestia`.
+YASB warns first, as the theme isn't in YASB's reviewed addons. The bars appear on the main screen, and the welcome
+guide opens. Update it with `yasbc addons update ashbornxs.yasbelestia`.
 
 Or with git, after backing up `~\.config\yasb`:
 
@@ -90,8 +93,9 @@ yasbc reload
 
 ## 👋 First start
 
-A welcome guide opens on the first start: it checks what the theme needs, picks the colours and the settings (the
-weather's place, units, clock, screen recorder and wallpaper source), shows where things are and offers the extras.
+A welcome guide opens on the first start. It checks what the theme needs, picks the colours and the settings (the
+weather's place, units, clock, screen recorder, wallpaper source, the screens the frame is on, YASB's update check
+and the taskbar's auto-hide), shows where things are and offers the extras.
 After an update it shows what changed instead. The bar menu opens the guide, its settings and the changes again.
 The settings are kept in `%LOCALAPPDATA%\YASB\yasbelestia-settings.json`, so updates of the theme keep them.
 
@@ -166,7 +170,12 @@ Each widget's options are the properties at the top of its QML file.
   [addons](https://github.com/amnweb/yasb-addons), `HistoryGraph.qml` comes from hwmonitor, `PomodoroTimer.qml` from
   pomodoro, `claude-usage.ps1` from Claude Usage, and `NotesStore.qml` and `TodoStore.qml` from Notes and Todo, which
   keep the same files, so those addons' widgets show the same notes and tasks
+- [Rubik](https://github.com/googlefonts/rubik) under the SIL Open Font License 1.1 ([fonts/OFL.txt](fonts/OFL.txt)) and
+  [Material Symbols](https://github.com/google/material-design-icons) under the Apache License 2.0
+  ([fonts/LICENSE-MaterialSymbols.txt](fonts/LICENSE-MaterialSymbols.txt)), both by Google. Rubik is unchanged; Material
+  Symbols keeps only its weight axis (fill 0, grade 0, optical size 24), which takes it from 15 MB to 4 MB
 
 ## 📄 License
 
-Distributed under the MIT License. See [LICENSE](LICENSE) for the full text.
+Distributed under the MIT License. See [LICENSE](LICENSE) for the full text. The fonts in `fonts/` keep their own
+licences, listed above.

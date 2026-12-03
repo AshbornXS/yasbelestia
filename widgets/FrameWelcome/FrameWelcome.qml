@@ -182,6 +182,9 @@ Item {
         onTriggered: {
             welcome.saved = welcome.parse(FileStore.read(welcome.stateFile), {})
             const seen = welcome.saved.seenVersion ?? 0
+            // The fonts in Windows on the first start and after each update; fonts already there are skipped
+            if (seen < welcome.version)
+                installFonts.run()
             if (welcome.saved.resume) {
                 welcome.changesSince = welcome.saved.resume === "changes" ? seen : 0
                 welcome.open(welcome.saved.resume)
@@ -237,7 +240,7 @@ Item {
         onFinished: welcome.taskbarAutoHide = data === true
     }
 
-    // The fonts in Windows for this user, for other apps; the theme doesn't need it
+    // The fonts in Windows for this user, no administrator rights; until then the frame loads them from the theme's folder
     Process {
         id: installFonts
 
@@ -1162,7 +1165,7 @@ Item {
                                     }
                                 }
 
-                                // Optional, so it isn't counted in the ring
+                                // Installed on its own, so it isn't counted in the ring; the button tries again
                                 RowLayout {
                                     id: fontsRow
 
@@ -1177,7 +1180,8 @@ Item {
                                     }
 
                                     Glyph {
-                                        text: "font_download"
+                                        text: welcome.checks.fonts ? "check_circle" : "error"
+                                        color: welcome.checks.fonts ? welcome.goodColor : welcome.badColor
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true
@@ -1189,7 +1193,7 @@ Item {
                                         }
                                         Label {
                                             Layout.fillWidth: true
-                                            text: qsTr("Optional. The theme brings Rubik and Material Symbols with it; installing them lets other apps use them too. For your user, no administrator rights.")
+                                            text: qsTr("Rubik and Material Symbols, installed from the theme's folder on the first start, for your user; no administrator rights.")
                                             color: welcome.secondaryColor
                                             font.pixelSize: 11
                                         }

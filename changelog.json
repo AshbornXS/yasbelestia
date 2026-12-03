@@ -4,7 +4,7 @@
     "date": "2026-12-02",
     "changes": [
       "A new welcome guide, with pictures of where each panel is and animations",
-      "The fonts come with the theme and load from its folder, so they no longer need installing",
+      "The fonts come with the theme and install themselves on the first start, without administrator rights",
       "The frame is on the main screen by default; the guide's settings put it on every screen",
       "Settings for YASB's update check and for hiding the taskbar on its own, which the frame needs",
       "The komorebi button hides when komorebi isn't installed",

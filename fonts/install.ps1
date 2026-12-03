@@ -1,5 +1,5 @@
-# Installs the theme's fonts in Windows for this user, without administrator rights, so other apps can use them too.
-# The theme itself doesn't need this: layouts/frame.qml loads them from this folder. Fonts already installed are skipped.
+# Installs the theme's fonts in Windows for this user, without administrator rights. The welcome guide runs it on the
+# first start; until then layouts/frame.qml loads them from this folder. Fonts already installed are skipped.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type @"

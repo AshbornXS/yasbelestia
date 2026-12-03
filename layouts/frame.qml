@@ -33,8 +33,8 @@ Bar {
         bar: frame
     }
 
-    // The theme's fonts from its fonts folder, so nothing needs installing. A loaded font is there for every widget
-    // and bar by its name; the first bar loads it, the others find it already there.
+    // The theme's fonts from its fonts folder until the welcome guide installs them in Windows. A loaded font is
+    // there for every widget and bar by its name; the first bar loads it, the others find it already there.
     readonly property var fontFamilies: Qt.fontFamilies()
     property FontLoader textFont: FontLoader {
         source: frame.fontFamilies.includes("Rubik") ? "" : Qt.resolvedUrl("../fonts/Rubik-VariableFont_wght.ttf")

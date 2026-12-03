@@ -15,6 +15,6 @@ $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Ob
     amd = [bool]($cpu -and $cpu.Manufacturer -match 'AMD')
     pawnio = Test-Path (Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll')
     cpuTemp = Test-Path (Join-Path $env:ProgramFiles 'yasbelestia\cpu-temp.ps1')
-    # Installed by the guide from the theme's fonts folder
+    # Downloaded and installed by the guide (install-fonts.ps1)
     fonts = ($fonts -contains 'Rubik') -and ($fonts -contains 'Material Symbols Rounded')
 } | ConvertTo-Json -Compress

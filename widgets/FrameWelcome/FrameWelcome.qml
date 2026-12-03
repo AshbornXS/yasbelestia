@@ -252,7 +252,7 @@ Item {
         id: installFonts
 
         command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-            welcome.localPath(Qt.resolvedUrl("../../fonts/install.ps1"))]
+            welcome.localPath(Qt.resolvedUrl("install-fonts.ps1"))]
         format: "json"
         onFinished: {
             // Once a version, so a font Windows doesn't keep can't restart YASB over and over
@@ -1221,7 +1221,7 @@ Item {
                                         }
                                         Label {
                                             Layout.fillWidth: true
-                                            text: qsTr("Rubik and Material Symbols, installed from the theme's folder on the first start for your user, without administrator rights; YASB restarts once to use them.")
+                                            text: qsTr("Rubik and Material Symbols, downloaded from Google and installed on the first start for your user, without administrator rights; YASB restarts once to use them.")
                                             color: welcome.secondaryColor
                                             font.pixelSize: 11
                                         }

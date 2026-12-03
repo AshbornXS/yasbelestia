@@ -69,8 +69,8 @@ A thin frame around your screen, panels that grow out of it, and colours taken f
 - YASB 3.0 (the QML rewrite, alpha)
 - komorebi and whkd
 - Fonts: [Rubik](https://fonts.google.com/specimen/Rubik) and [Material Symbols Rounded](https://fonts.google.com/icons),
-  included in `fonts/` and installed in Windows for your user on the first start, without administrator rights; YASB
-  restarts once to use them
+  downloaded from Google's repositories and installed in Windows for your user on the first start, without
+  administrator rights; YASB restarts once to use them
 - Windows' "Automatically hide the taskbar" on, as the frame takes the taskbar's place (the guide turns it on)
 - matugen – `cargo install matugen` (looked up on the `PATH`, then in `~/.cargo/bin`)
 - Optional: Wallpaper Engine, tacky-borders, Claude Code signed in for the Claude card, and
@@ -172,12 +172,9 @@ Each widget's options are the properties at the top of its QML file.
   [addons](https://github.com/amnweb/yasb-addons), `HistoryGraph.qml` comes from hwmonitor, `PomodoroTimer.qml` from
   pomodoro, `claude-usage.ps1` from Claude Usage, and `NotesStore.qml` and `TodoStore.qml` from Notes and Todo, which
   keep the same files, so those addons' widgets show the same notes and tasks
-- [Rubik](https://github.com/googlefonts/rubik) under the SIL Open Font License 1.1 ([fonts/OFL.txt](fonts/OFL.txt)) and
-  [Material Symbols](https://github.com/google/material-design-icons) under the Apache License 2.0
-  ([fonts/LICENSE-MaterialSymbols.txt](fonts/LICENSE-MaterialSymbols.txt)), both by Google. Rubik is unchanged; Material
-  Symbols keeps only its weight axis (fill 0, grade 0, optical size 24), which takes it from 15 MB to 4 MB
+- [Rubik](https://github.com/googlefonts/rubik) (SIL Open Font License 1.1) and
+  [Material Symbols](https://github.com/google/material-design-icons) (Apache License 2.0), both by Google
 
 ## 📄 License
 
-Distributed under the MIT License. See [LICENSE](LICENSE) for the full text. The fonts in `fonts/` keep their own
-licences, listed above.
+Distributed under the MIT License. See [LICENSE](LICENSE) for the full text.

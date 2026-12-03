@@ -1,5 +1,5 @@
 # Installs the theme's fonts in Windows for this user, without administrator rights. The welcome guide runs it on the
-# first start; until then layouts/frame.qml loads them from this folder. Fonts already installed are skipped.
+# first start and after each update. Fonts already installed are skipped; prints how many went in.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -13,6 +13,7 @@ $installed = (New-Object System.Drawing.Text.InstalledFontCollection).Families.N
 $target = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
 $key = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
 New-Item $target -ItemType Directory -Force | Out-Null
+$added = 0
 foreach ($font in @(@{ Family = 'Rubik'; File = 'Rubik-VariableFont_wght.ttf' },
                     @{ Family = 'Material Symbols Rounded'; File = 'MaterialSymbolsRounded.ttf' })) {
     if ($installed -contains $font.Family) { continue }
@@ -20,7 +21,9 @@ foreach ($font in @(@{ Family = 'Rubik'; File = 'Rubik-VariableFont_wght.ttf' },
     Copy-Item (Join-Path $PSScriptRoot $font.File) $path -Force
     New-ItemProperty $key -Name "$($font.Family) (TrueType)" -Value $path -PropertyType String -Force | Out-Null
     if ([FontApi]::AddFontResource($path) -eq 0) { throw "Windows didn't take $($font.File)" }
+    $added++
 }
 # Tells open apps the fonts changed (WM_FONTCHANGE to every window)
 $result = [UIntPtr]::Zero
 [void][FontApi]::SendMessageTimeout([IntPtr]0xffff, 0x1D, [UIntPtr]::Zero, [IntPtr]::Zero, 2, 5000, [ref]$result)
+$added

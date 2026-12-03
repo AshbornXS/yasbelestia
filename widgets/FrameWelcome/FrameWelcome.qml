@@ -51,7 +51,8 @@ Item {
     property int changesSince: 0
     property var checks: ({})
     property bool taskbarAutoHide: false
-    // What yasbelestia.json holds: seenVersion and resume, the page to open after YASB restarted
+    // What yasbelestia.json holds: seenVersion, resume, the page to open after YASB restarted, and fontsReload, the
+    // version YASB last restarted for the fonts
     property var saved: ({})
     property string scheme: "scheme-smart"
     property string schemeMode: "dark"
@@ -175,26 +176,31 @@ Item {
         guide.hide()
     }
 
+    // On the first start and after each update the fonts go in first, then the guide or the notes open
+    function start() {
+        const seen = saved.seenVersion ?? 0
+        if (saved.resume) {
+            changesSince = saved.resume === "changes" ? seen : 0
+            open(saved.resume)
+            saveState({ resume: "" })
+        } else if (seen === 0) {
+            open("guide")
+        } else if (seen < version) {
+            changesSince = seen
+            open("changes")
+        }
+    }
+
     // Opened once the bars are in place
     Timer {
         interval: 2500
         running: welcome.primary
         onTriggered: {
             welcome.saved = welcome.parse(FileStore.read(welcome.stateFile), {})
-            const seen = welcome.saved.seenVersion ?? 0
-            // The fonts in Windows on the first start and after each update; fonts already there are skipped
-            if (seen < welcome.version)
+            if ((welcome.saved.seenVersion ?? 0) < welcome.version)
                 installFonts.run()
-            if (welcome.saved.resume) {
-                welcome.changesSince = welcome.saved.resume === "changes" ? seen : 0
-                welcome.open(welcome.saved.resume)
-                welcome.saveState({ resume: "" })
-            } else if (seen === 0) {
-                welcome.open("guide")
-            } else if (seen < welcome.version) {
-                welcome.changesSince = seen
-                welcome.open("changes")
-            }
+            else
+                welcome.start()
         }
     }
 
@@ -240,14 +246,36 @@ Item {
         onFinished: welcome.taskbarAutoHide = data === true
     }
 
-    // The fonts in Windows for this user, no administrator rights; until then the frame loads them from the theme's folder
+    // The fonts in Windows for this user, no administrator rights. YASB sees new fonts only once it starts again, so
+    // it reloads when any went in; an open guide comes back on the same page
     Process {
         id: installFonts
 
         command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
             welcome.localPath(Qt.resolvedUrl("../../fonts/install.ps1"))]
-        onFinished: check.run()
-        onFailed: console.warn("Installing the fonts failed:", error)
+        format: "json"
+        onFinished: {
+            // Once a version, so a font Windows doesn't keep can't restart YASB over and over
+            if (data > 0 && welcome.saved.fontsReload !== welcome.version) {
+                welcome.saveState({ fontsReload: welcome.version })
+                reload.run()
+            } else if (guide.visible) {
+                check.run()
+            } else {
+                welcome.start()
+            }
+        }
+        onFailed: {
+            console.warn("Installing the fonts failed:", error)
+            if (!guide.visible)
+                welcome.start()
+        }
+    }
+
+    Process {
+        id: reload
+
+        command: ["yasbc", "reload"]
     }
 
     // Asks for administrator rights itself, then the check runs again
@@ -1193,7 +1221,7 @@ Item {
                                         }
                                         Label {
                                             Layout.fillWidth: true
-                                            text: qsTr("Rubik and Material Symbols, installed from the theme's folder on the first start, for your user; no administrator rights.")
+                                            text: qsTr("Rubik and Material Symbols, installed from the theme's folder on the first start for your user, without administrator rights; YASB restarts once to use them.")
                                             color: welcome.secondaryColor
                                             font.pixelSize: 11
                                         }

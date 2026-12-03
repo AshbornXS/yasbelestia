@@ -69,7 +69,8 @@ A thin frame around your screen, panels that grow out of it, and colours taken f
 - YASB 3.0 (the QML rewrite, alpha)
 - komorebi and whkd
 - Fonts: [Rubik](https://fonts.google.com/specimen/Rubik) and [Material Symbols Rounded](https://fonts.google.com/icons),
-  included in `fonts/` and installed in Windows for your user on the first start, without administrator rights
+  included in `fonts/` and installed in Windows for your user on the first start, without administrator rights; YASB
+  restarts once to use them
 - Windows' "Automatically hide the taskbar" on, as the frame takes the taskbar's place (the guide turns it on)
 - matugen – `cargo install matugen` (looked up on the `PATH`, then in `~/.cargo/bin`)
 - Optional: Wallpaper Engine, tacky-borders, Claude Code signed in for the Claude card, and

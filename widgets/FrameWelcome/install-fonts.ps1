@@ -2,6 +2,7 @@
 # administrator rights. The welcome guide runs it on the first start and after each update. Fonts already installed are
 # skipped; prints how many went in.
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.Drawing
 Add-Type @"

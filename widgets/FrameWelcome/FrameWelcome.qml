@@ -51,8 +51,7 @@ Item {
     property int changesSince: 0
     property var checks: ({})
     property bool taskbarAutoHide: false
-    // What yasbelestia.json holds: seenVersion, resume, the page to open after YASB restarted, and fontsReload, the
-    // version YASB last restarted for the fonts
+    // What yasbelestia.json holds: seenVersion and resume, the page to open after YASB restarted
     property var saved: ({})
     property string scheme: "scheme-smart"
     property string schemeMode: "dark"
@@ -191,10 +190,20 @@ Item {
         }
     }
 
+    // Missing fonts go in at once, with the bars empty and a notice up; the guide opens after
+    Component.onCompleted: {
+        const families = Qt.fontFamilies()
+        if (primary && !(families.includes("Rubik") && families.includes("Material Symbols Rounded"))) {
+            saved = parse(FileStore.read(stateFile), {})
+            Welcome.installingFonts = true
+            installFonts.run()
+        }
+    }
+
     // Opened once the bars are in place
     Timer {
         interval: 2500
-        running: welcome.primary
+        running: welcome.primary && !Welcome.installingFonts && !Welcome.fontsInstalled
         onTriggered: {
             welcome.saved = welcome.parse(FileStore.read(welcome.stateFile), {})
             if ((welcome.saved.seenVersion ?? 0) < welcome.version)
@@ -246,8 +255,7 @@ Item {
         onFinished: welcome.taskbarAutoHide = data === true
     }
 
-    // The fonts in Windows for this user, no administrator rights. YASB sees new fonts only once it starts again, so
-    // it reloads when any went in; an open guide comes back on the same page
+    // The fonts in Windows for this user, no administrator rights; this YASB then loads them from there (Welcome.qml)
     Process {
         id: installFonts
 
@@ -255,28 +263,21 @@ Item {
             welcome.localPath(Qt.resolvedUrl("install-fonts.ps1"))]
         format: "json"
         onFinished: {
-            // Once a version, so a font Windows doesn't keep can't restart YASB over and over
-            if (data > 0 && welcome.saved.fontsReload !== welcome.version) {
-                welcome.saveState({ fontsReload: welcome.version })
-                reload.run()
-            } else if (guide.visible) {
+            if (data > 0)
+                Welcome.fontsInstalled = true
+            Welcome.installingFonts = false
+            if (guide.visible)
                 check.run()
-            } else {
+            else
                 welcome.start()
-            }
         }
         onFailed: {
-            console.warn("Installing the fonts failed:", error)
+            Welcome.installingFonts = false
             if (!guide.visible)
                 welcome.start()
         }
     }
 
-    Process {
-        id: reload
-
-        command: ["yasbc", "reload"]
-    }
 
     // Asks for administrator rights itself, then the check runs again
     Process {
@@ -697,6 +698,49 @@ Item {
         active: guide.visible
         sourceComponent: WeatherForecast {
             locationId: "weather"
+        }
+    }
+
+    // Up while the fonts install; the system font shows it, as the theme's aren't there yet
+    Window {
+        id: fontsNotice
+
+        readonly property var screen: Qt.application.screens[0]
+
+        visible: welcome.primary && Welcome.installingFonts === true
+        width: 420
+        height: 96
+        x: screen.virtualX + (screen.width - width) / 2
+        y: screen.virtualY + (screen.height - height) / 2
+        flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.NoDropShadowWindowHint
+        color: "transparent"
+        title: "yasbelestia"
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 24
+            color: welcome.panelColor
+            border.width: 1
+            border.color: welcome.theme.colors.border
+
+            Column {
+                anchors.centerIn: parent
+                spacing: 4
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("Setting up yasbelestia")
+                    color: welcome.textColor
+                    font.pixelSize: 16
+                    font.weight: 600
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("Installing its fonts…")
+                    color: welcome.secondaryColor
+                    font.pixelSize: 12
+                }
+            }
         }
     }
 
@@ -1221,7 +1265,7 @@ Item {
                                         }
                                         Label {
                                             Layout.fillWidth: true
-                                            text: qsTr("Rubik and Material Symbols, downloaded from Google and installed on the first start for your user, without administrator rights; YASB restarts once to use them.")
+                                            text: qsTr("Rubik and Material Symbols, downloaded from Google and installed on the first start for your user, without administrator rights.")
                                             color: welcome.secondaryColor
                                             font.pixelSize: 11
                                         }

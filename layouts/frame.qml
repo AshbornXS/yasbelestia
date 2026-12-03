@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import Yasb.Bar
+import "../widgets/FrameWelcome"
 
 // One layout for the four bars of a frame around the screen: the left bar holds the widgets, the top, right and
 // bottom bars are thin borders. The left and right bars draw the rounded inner corners past their own edge, so
@@ -79,6 +80,11 @@ Bar {
     spacing: 14
 
     Component.onDestruction: popout.hide()
+
+    // Empty while the theme's fonts install on the first start
+    Binding { target: frame.leftSlot; property: "visible"; value: !Welcome.installingFonts }
+    Binding { target: frame.centerSlot; property: "visible"; value: !Welcome.installingFonts }
+    Binding { target: frame.rightSlot; property: "visible"; value: !Welcome.installingFonts }
 
     HoverHandler {
         onPointChanged: frame.popout.hoveredWidget = hovered ? frame.popoutWidgetAt(point.scenePosition) : null

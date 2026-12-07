@@ -21,6 +21,7 @@ bars:
       top:
         - FrameKomorebiControl
         - FrameKomorebi
+        - FrameTaskbar
       center:
         - FrameActiveWindow
       bottom:

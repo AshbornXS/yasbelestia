@@ -1,13 +1,14 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
+import Yasb.Common
 import Yasb.Bar
 
 // A panel that grows out of a bar's inner edge, on any edge, with a curve into the bar at each end; its contents slide
 // out with it. Used by widgets as `FrameDrawer { bar: ...; SomeItem {} }` after importing this folder.
 // Hover-opened drawers (open(false)) leave the focus with the app in front and close once neither the panel nor
 // `keepOpen` holds them; pinned ones (open(true)) take the focus and close on Escape or a click elsewhere.
-Window {
+PopupWindow {
     id: drawer
 
     required property BarBase bar

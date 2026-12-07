@@ -125,18 +125,22 @@ Item {
                 Layout.preferredHeight: 6 * 30
                 month: clock.shownMonth
                 year: clock.shownYear
+                Component.onCompleted: Holidays.load(year)
+                onYearChanged: Holidays.load(year)
 
                 delegate: Text {
                     id: day
 
                     required property var model
                     readonly property bool today: model.date.toDateString() === clock.now.toDateString()
+                    readonly property bool holiday: Holidays.nameOn(model.date) !== ""
 
                     text: model.day
-                    color: today ? clock.textOnAccentColor : model.month === grid.month ? clock.textColor : clock.tertiaryColor
+                    color: today ? clock.textOnAccentColor : model.month !== grid.month ? clock.tertiaryColor
+                        : holiday ? clock.accentColor : clock.textColor
                     font.family: clock.popupFont.family
                     font.pixelSize: 12
-                    font.weight: today ? 600 : 400
+                    font.weight: today || holiday ? 600 : 400
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
 
@@ -148,6 +152,51 @@ Item {
                         color: clock.accentColor
                         visible: day.today
                         z: -1
+                    }
+                    // A holiday's dot
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 1
+                        width: 4
+                        height: 4
+                        radius: 2
+                        color: day.today ? clock.textOnAccentColor : clock.accentColor
+                        visible: day.holiday && day.model.month === grid.month
+                    }
+                }
+            }
+
+            // This month's holidays, by day
+            Repeater {
+                model: Holidays.inMonth(clock.shownYear, clock.shownMonth)
+
+                delegate: RowLayout {
+                    id: holidayRow
+
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 7 * 34
+                    spacing: 8
+
+                    Text {
+                        Layout.preferredWidth: 20
+                        horizontalAlignment: Text.AlignRight
+                        text: holidayRow.modelData.day
+                        color: clock.accentColor
+                        font.family: clock.popupFont.family
+                        font.pixelSize: 11
+                        font.weight: 600
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: holidayRow.modelData.name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: clock.secondaryColor
+                        font.family: clock.popupFont.family
+                        font.pixelSize: 11
                     }
                 }
             }

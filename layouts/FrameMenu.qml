@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import Yasb.Common
 import Yasb
 import Yasb.Bar
 import "../widgets/FrameWelcome"
@@ -10,7 +11,7 @@ import "../widgets/FrameWelcome"
 // icon font, and the theme's welcome guide and notes of each version.
 // The bar's right-click menu. Qt keeps its popup windows inside the screen's work area, under the bar's
 // always-on-top window and resizes them while they animate, so the menu sits in a window of its own.
-Window {
+PopupWindow {
     id: barMenu
 
     required property BarBase bar

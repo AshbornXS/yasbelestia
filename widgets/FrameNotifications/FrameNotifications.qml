@@ -60,15 +60,14 @@ Item {
             // The X on each app's group and on each notification
             dismiss: "close"
             empty: "notifications"
-            open: "chevron_right"
+            open: "open_in_new"
         }
         property font popupIconFont
         popupIconFont.family: theme.popup.iconFont.family
         popupIconFont.weight: theme.popup.iconFont.weight
         popupIconFont.variableAxes: theme.popup.iconFont.variableAxes
-        // The glyph when there are no notifications, and the arrow of the settings link
+        // The glyph when there are no notifications
         property int emptyIconSize: 28
-        property int footerIconSize: 10
         // Each app's name over its notifications; each notification's title, age and attribution
         property font appNameFont
         appNameFont.family: theme.popup.font.family
@@ -108,13 +107,21 @@ Item {
             const key = `${item.appId}|${item.appName}`
             let group = byApp.get(key)
             if (!group) {
-                group = { appId: item.appId, appName: item.appName, icon: item.icon, items: [] }
+                group = { key, appId: item.appId, appName: item.appName, icon: item.icon, items: [] }
                 byApp.set(key, group)
                 groups.push(group)
             }
             group.items.push(item)
         }
         return groups
+    }
+
+    // The apps whose groups show all their notifications; the others show the newest over a stack
+    property var expanded: ({})
+    function toggleGroup(key: string) {
+        const next = Object.assign({}, expanded)
+        next[key] = !next[key]
+        expanded = next
     }
 
     function age(time: real): string {
@@ -218,12 +225,66 @@ Item {
         }
     }
 
+    // A text button in the panel, as the header's "Clear all" and the footer's links
+    component TextButton: Rectangle {
+        id: textButton
+
+        required property string text
+        property string glyph
+        signal clicked
+
+        implicitWidth: textRow.implicitWidth + 16
+        implicitHeight: 28
+        radius: 14
+        opacity: enabled ? 1 : 0.4
+        color: textArea.containsMouse ? notifications.settings.popupHoverColor : "transparent"
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.onPressAction: textButton.clicked()
+
+        Row {
+            id: textRow
+            anchors.centerIn: parent
+            spacing: 5
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: textButton.glyph !== ""
+                text: textButton.glyph
+                color: notifications.settings.popupTextColor
+                font.family: notifications.settings.popupIconFont.family
+                font.weight: notifications.settings.popupIconFont.weight
+                font.variableAxes: notifications.settings.popupIconFont.variableAxes
+                font.pixelSize: 14
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: textButton.text
+                color: textArea.containsMouse ? notifications.settings.popupTextColor : notifications.settings.popupSecondaryTextColor
+                font: notifications.settings.popupSmallFont
+            }
+        }
+        MouseArea {
+            id: textArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: textButton.clicked()
+        }
+    }
+
+    Process {
+        id: windowsSettings
+        command: ["explorer.exe", "ms-settings:notifications"]
+    }
+
     property Component popout: Component {
         ColumnLayout {
             id: popupContent
 
             readonly property real listHeight: notifications.groups.length > 0
-                ? Math.min(column.implicitHeight, notifications.settings.popupHeight - header.implicitHeight - footer.implicitHeight - 28) : 120
+                ? Math.min(column.implicitHeight, notifications.settings.popupHeight - header.implicitHeight
+                    - quietBanner.implicitHeight - footer.implicitHeight - 28) : 140
 
             spacing: 0
 
@@ -240,42 +301,90 @@ Item {
                 onTriggered: notifications.now = Date.now()
             }
 
+            // The title with the count, and Clear all
             RowLayout {
                 id: header
                 Layout.fillWidth: true
                 Layout.preferredWidth: notifications.settings.popupWidth
                 Layout.leftMargin: 4
                 Layout.bottomMargin: 10
-                spacing: 2
+                spacing: 8
 
                 Text {
-                    Layout.fillWidth: true
-                    text: "Notifications"
+                    text: qsTr("Notifications")
                     color: notifications.settings.popupTextColor
                     font: notifications.settings.popupTitleFont
                 }
+                Rectangle {
+                    visible: center.notifications.length > 0
+                    implicitWidth: Math.max(20, countText.implicitWidth + 12)
+                    implicitHeight: 20
+                    radius: 10
+                    color: notifications.settings.popupSelectedColor
+
+                    Text {
+                        id: countText
+                        anchors.centerIn: parent
+                        text: center.notifications.length
+                        color: notifications.settings.popupTextColor
+                        font: notifications.settings.timeFont
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
                 IconButton {
                     visible: dnd.available
-                    glyph: notifications.settings.popupIcons.doNotDisturb
+                    glyph: notifications.quiet ? notifications.settings.popupIcons.doNotDisturb : notifications.settings.popupIcons.empty
                     checked: notifications.quiet
-                    tip: notifications.quiet ? "Do not disturb is on" : "Do not disturb"
+                    tip: notifications.quiet ? qsTr("Turn off do not disturb") : qsTr("Do not disturb")
                     onClicked: dnd.setStatus(notifications.quiet ? "priority" : "alarms")
-                    Accessible.name: notifications.quiet ? "Turn off do not disturb" : "Turn on do not disturb"
+                    Accessible.name: tip
                 }
-                IconButton {
+                TextButton {
+                    visible: center.notifications.length > 0
                     glyph: notifications.settings.popupIcons.clearAll
-                    enabled: center.notifications.length > 0
-                    tip: "Clear all"
+                    text: qsTr("Clear all")
                     onClicked: center.clearAll()
-                    Accessible.name: "Clear all"
                 }
             }
-            // The header's bottom line
+
+            // While do not disturb is on, so it's clear why no pop-ups show
             Rectangle {
+                id: quietBanner
                 Layout.fillWidth: true
-                Layout.bottomMargin: 8
-                implicitHeight: 1
-                color: notifications.settings.popupDividerColor
+                Layout.bottomMargin: visible ? 10 : 0
+                visible: notifications.quiet
+                implicitHeight: visible ? 36 : 0
+                radius: 10
+                color: notifications.settings.popupSelectedColor
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 4
+                    spacing: 8
+
+                    Text {
+                        text: notifications.settings.popupIcons.doNotDisturb
+                        color: notifications.settings.popupTextColor
+                        font.family: notifications.settings.popupIconFont.family
+                        font.weight: notifications.settings.popupIconFont.weight
+                        font.variableAxes: notifications.settings.popupIconFont.variableAxes
+                        font.pixelSize: 16
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("Do not disturb is on")
+                        color: notifications.settings.popupTextColor
+                        font: notifications.settings.popupSmallFont
+                        elide: Text.ElideRight
+                    }
+                    TextButton {
+                        text: qsTr("Turn off")
+                        onClicked: dnd.setStatus("priority")
+                    }
+                }
             }
 
             Item {
@@ -287,21 +396,30 @@ Item {
                     width: parent.width - 32
                     spacing: 10
                     visible: notifications.groups.length === 0
-                    Text {
+
+                    Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: notifications.settings.popupIcons.empty
-                        color: notifications.settings.popupSecondaryTextColor
-                        font.family: notifications.settings.popupIconFont.family
-                        font.weight: notifications.settings.popupIconFont.weight
-                        font.variableAxes: notifications.settings.popupIconFont.variableAxes
-                        font.pixelSize: notifications.settings.emptyIconSize
+                        width: 56
+                        height: 56
+                        radius: 28
+                        color: notifications.settings.popupSecondaryBackgroundColor
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: center.allowed ? "notifications_active" : notifications.settings.popupIcons.doNotDisturb
+                            color: notifications.settings.popupSecondaryTextColor
+                            font.family: notifications.settings.popupIconFont.family
+                            font.weight: notifications.settings.popupIconFont.weight
+                            font.variableAxes: notifications.settings.popupIconFont.variableAxes
+                            font.pixelSize: notifications.settings.emptyIconSize
+                        }
                     }
                     Text {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        text: center.allowed ? "No new notifications"
-                            : "Notification access is turned off in Windows privacy settings"
+                        text: center.allowed ? qsTr("You're all caught up")
+                            : qsTr("Notification access is turned off in Windows privacy settings")
                         color: notifications.settings.popupSecondaryTextColor
                         font: notifications.settings.popupFont
                     }
@@ -314,13 +432,13 @@ Item {
                     contentHeight: column.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar {
-                        visible: false
-                    }
+                    // Over the cards' right edge while the list scrolls or the pointer is on it. The cards keep one width:
+                    // making room only while the list overflows changes their height, and so the panel's, in a loop
+                    ScrollBar.vertical: ScrollBar {}
 
                     Column {
                         id: column
-                        width: list.width
+                        width: Math.max(0, list.width - 6)
                         spacing: 14
 
                         Repeater {
@@ -328,12 +446,16 @@ Item {
                             delegate: Column {
                                 id: group
                                 required property var modelData
+                                readonly property bool open: notifications.expanded[modelData.key] === true
+                                readonly property int hidden: open ? 0 : modelData.items.length - 1
                                 width: column.width
                                 spacing: 6
 
+                                // The app's name; its button shows or hides the older notifications
                                 RowLayout {
                                     width: parent.width
                                     spacing: 8
+
                                     Image {
                                         Layout.leftMargin: 4
                                         Layout.preferredWidth: 16
@@ -344,167 +466,192 @@ Item {
                                     }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: group.modelData.appName
+                                        text: group.modelData.appName || qsTr("Other")
                                         textFormat: Text.PlainText
                                         color: notifications.settings.popupSecondaryTextColor
                                         font: notifications.settings.appNameFont
                                         elide: Text.ElideRight
                                     }
+                                    TextButton {
+                                        visible: group.modelData.items.length > 1
+                                        glyph: group.open ? "expand_less" : "expand_more"
+                                        text: group.open ? qsTr("Show less") : qsTr("%1 more").arg(group.hidden)
+                                        onClicked: notifications.toggleGroup(group.modelData.key)
+                                    }
                                     IconButton {
-                                        visible: group.modelData.appId !== ""
                                         glyph: notifications.settings.popupIcons.dismiss
-                                        iconSize: 10
-                                        tip: `Clear ${group.modelData.appName}`
+                                        iconSize: 12
+                                        tip: qsTr("Clear %1").arg(group.modelData.appName || qsTr("these"))
                                         onClicked: center.clearApp(group.modelData.appId)
-                                        Accessible.name: `Clear ${group.modelData.appName}`
+                                        Accessible.name: tip
                                     }
                                 }
 
                                 Repeater {
-                                    model: group.modelData.items
-                                    delegate: Rectangle {
+                                    model: group.open ? group.modelData.items : group.modelData.items.slice(0, 1)
+                                    delegate: Item {
                                         id: card
                                         required property var modelData
+                                        required property int index
+                                        // The newest card of a closed group shows the others stacked under it
+                                        readonly property bool stacked: index === 0 && group.hidden > 0
                                         width: group.width
-                                        height: body.implicitHeight + 20
-                                        radius: 8
-                                        color: hover.hovered ? Qt.tint(notifications.settings.popupCardColor, notifications.settings.popupHoverColor) : notifications.settings.popupCardColor
-                                        border.width: 1
-                                        border.color: notifications.settings.popupCardBorderColor
-                                        Accessible.role: Accessible.Button
-                                        Accessible.name: `${modelData.title}. ${modelData.body}`
-                                        Accessible.onPressAction: center.activate(modelData.id)
+                                        height: face.height + (stacked ? 8 : 0)
 
-                                        HoverHandler {
-                                            id: hover
-                                        }
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: center.activate(card.modelData.id)
+                                        Rectangle {
+                                            visible: card.stacked
+                                            x: 12
+                                            y: 8
+                                            width: parent.width - 24
+                                            height: face.height
+                                            radius: 10
+                                            color: notifications.settings.popupCardColor
+                                            border.width: 1
+                                            border.color: notifications.settings.popupCardBorderColor
+                                            opacity: 0.6
                                         }
 
-                                        ColumnLayout {
-                                            id: body
-                                            x: 10
-                                            y: 10
-                                            width: parent.width - 20
-                                            spacing: 8
+                                        Rectangle {
+                                            id: face
+                                            width: parent.width
+                                            height: body.implicitHeight + 20
+                                            radius: 10
+                                            color: hover.hovered ? Qt.tint(notifications.settings.popupCardColor, notifications.settings.popupHoverColor) : notifications.settings.popupCardColor
+                                            border.width: 1
+                                            border.color: notifications.settings.popupCardBorderColor
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: `${card.modelData.title}. ${card.modelData.body}`
+                                            Accessible.onPressAction: center.activate(card.modelData.id)
 
-                                            Image {
-                                                Layout.fillWidth: true
-                                                Layout.preferredHeight: Math.round(width / 2)
-                                                visible: card.modelData.hero !== ""
-                                                source: card.modelData.hero
-                                                sourceSize.width: width * 2
-                                                fillMode: Image.PreserveAspectCrop
-                                                asynchronous: true
-                                                clip: true
+                                            HoverHandler {
+                                                id: hover
+                                            }
+                                            // A click opens it, a middle click dismisses it
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: mouse => mouse.button === Qt.MiddleButton
+                                                    ? center.dismiss(card.modelData.id) : center.activate(card.modelData.id)
                                             }
 
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 10
+                                            ColumnLayout {
+                                                id: body
+                                                x: 10
+                                                y: 10
+                                                width: parent.width - 20
+                                                spacing: 8
 
-                                                Item {
-                                                    Layout.preferredWidth: 36
-                                                    Layout.preferredHeight: 36
-                                                    Layout.alignment: Qt.AlignTop
-                                                    visible: card.modelData.logo !== ""
-                                                    Image {
-                                                        id: logo
-                                                        anchors.fill: parent
-                                                        visible: !card.modelData.logoCircle
-                                                        source: card.modelData.logo
-                                                        sourceSize: Qt.size(72, 72)
-                                                        fillMode: Image.PreserveAspectCrop
-                                                        asynchronous: true
-                                                    }
-                                                    MultiEffect {
-                                                        anchors.fill: parent
-                                                        visible: card.modelData.logoCircle
-                                                        source: logo
-                                                        maskEnabled: true
-                                                        maskSource: circle
-                                                    }
-                                                    Rectangle {
-                                                        id: circle
-                                                        anchors.fill: parent
-                                                        radius: width / 2
-                                                        visible: false
-                                                        layer.enabled: true
-                                                    }
+                                                Image {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: Math.round(width / 2)
+                                                    visible: card.modelData.hero !== ""
+                                                    source: card.modelData.hero
+                                                    sourceSize.width: width * 2
+                                                    fillMode: Image.PreserveAspectCrop
+                                                    asynchronous: true
+                                                    clip: true
                                                 }
 
-                                                ColumnLayout {
+                                                RowLayout {
                                                     Layout.fillWidth: true
-                                                    spacing: 2
-                                                    RowLayout {
-                                                        Layout.fillWidth: true
-                                                        spacing: 6
-                                                        Text {
-                                                            Layout.fillWidth: true
-                                                            text: card.modelData.title
-                                                            textFormat: Text.PlainText
-                                                            color: notifications.settings.popupTextColor
-                                                            font: notifications.settings.notificationTitleFont
-                                                            elide: Text.ElideRight
+                                                    spacing: 10
+
+                                                    Item {
+                                                        Layout.preferredWidth: 36
+                                                        Layout.preferredHeight: 36
+                                                        Layout.alignment: Qt.AlignTop
+                                                        visible: card.modelData.logo !== ""
+                                                        Image {
+                                                            id: logo
+                                                            anchors.fill: parent
+                                                            visible: !card.modelData.logoCircle
+                                                            source: card.modelData.logo
+                                                            sourceSize: Qt.size(72, 72)
+                                                            fillMode: Image.PreserveAspectCrop
+                                                            asynchronous: true
                                                         }
-                                                        Item {
-                                                            Layout.preferredWidth: 24
-                                                            Layout.preferredHeight: 20
+                                                        MultiEffect {
+                                                            anchors.fill: parent
+                                                            visible: card.modelData.logoCircle
+                                                            source: logo
+                                                            maskEnabled: true
+                                                            maskSource: circle
+                                                        }
+                                                        Rectangle {
+                                                            id: circle
+                                                            anchors.fill: parent
+                                                            radius: width / 2
+                                                            visible: false
+                                                            layer.enabled: true
+                                                        }
+                                                    }
+
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 2
+
+                                                        RowLayout {
+                                                            Layout.fillWidth: true
+                                                            spacing: 6
+
                                                             Text {
-                                                                anchors.right: parent.right
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                visible: !hover.hovered
+                                                                Layout.fillWidth: true
+                                                                text: card.modelData.title || group.modelData.appName
+                                                                textFormat: Text.PlainText
+                                                                color: notifications.settings.popupTextColor
+                                                                font: notifications.settings.notificationTitleFont
+                                                                elide: Text.ElideRight
+                                                            }
+                                                            Text {
                                                                 text: notifications.age(card.modelData.time)
                                                                 color: notifications.settings.popupSecondaryTextColor
                                                                 font: notifications.settings.timeFont
                                                             }
+                                                            // Always there, so dismissing doesn't wait for a hover
                                                             IconButton {
-                                                                anchors.centerIn: parent
                                                                 implicitWidth: 22
                                                                 implicitHeight: 22
-                                                                visible: hover.hovered
                                                                 glyph: notifications.settings.popupIcons.dismiss
-                                                                iconSize: 10
+                                                                iconSize: 12
+                                                                tip: qsTr("Dismiss")
                                                                 onClicked: center.dismiss(card.modelData.id)
-                                                                Accessible.name: "Dismiss"
+                                                                Accessible.name: tip
                                                             }
                                                         }
-                                                    }
-                                                    Text {
-                                                        Layout.fillWidth: true
-                                                        visible: text !== ""
-                                                        text: card.modelData.body
-                                                        textFormat: Text.PlainText
-                                                        color: notifications.settings.popupSecondaryTextColor
-                                                        font: notifications.settings.popupSmallFont
-                                                        wrapMode: Text.Wrap
-                                                        maximumLineCount: 4
-                                                        elide: Text.ElideRight
-                                                    }
-                                                    Text {
-                                                        Layout.fillWidth: true
-                                                        visible: text !== ""
-                                                        text: card.modelData.attribution
-                                                        textFormat: Text.PlainText
-                                                        color: notifications.settings.popupSecondaryTextColor
-                                                        font: notifications.settings.attributionFont
-                                                        elide: Text.ElideRight
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            visible: text !== ""
+                                                            text: card.modelData.body
+                                                            textFormat: Text.PlainText
+                                                            color: notifications.settings.popupSecondaryTextColor
+                                                            font: notifications.settings.popupSmallFont
+                                                            wrapMode: Text.Wrap
+                                                            maximumLineCount: 4
+                                                            elide: Text.ElideRight
+                                                        }
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            visible: text !== ""
+                                                            text: card.modelData.attribution
+                                                            textFormat: Text.PlainText
+                                                            color: notifications.settings.popupSecondaryTextColor
+                                                            font: notifications.settings.attributionFont
+                                                            elide: Text.ElideRight
+                                                        }
                                                     }
                                                 }
-                                            }
 
-                                            Image {
-                                                Layout.fillWidth: true
-                                                Layout.preferredHeight: Math.min(160, implicitHeight * width / Math.max(1, implicitWidth))
-                                                visible: card.modelData.image !== ""
-                                                source: card.modelData.image
-                                                sourceSize.width: width * 2
-                                                fillMode: Image.PreserveAspectFit
-                                                horizontalAlignment: Image.AlignLeft
-                                                asynchronous: true
+                                                Image {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: Math.min(160, implicitHeight * width / Math.max(1, implicitWidth))
+                                                    visible: card.modelData.image !== ""
+                                                    source: card.modelData.image
+                                                    sourceSize.width: width * 2
+                                                    fillMode: Image.PreserveAspectFit
+                                                    horizontalAlignment: Image.AlignLeft
+                                                    asynchronous: true
+                                                }
                                             }
                                         }
                                     }
@@ -515,44 +662,24 @@ Item {
                 }
             }
 
-            Rectangle {
+            // Windows' notification settings and its notification center
+            RowLayout {
                 id: footer
                 Layout.fillWidth: true
-                Layout.topMargin: 8
-                implicitHeight: 40
-                radius: 8
-                color: footerArea.containsMouse ? Qt.tint(notifications.settings.popupSecondaryBackgroundColor, notifications.settings.popupHoverColor) : notifications.settings.popupSecondaryBackgroundColor
-                Accessible.role: Accessible.Button
-                Accessible.name: "Open Notification Center"
-                Accessible.onPressAction: center.openNotificationCenter()
+                Layout.topMargin: 10
+                spacing: 4
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 15
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Open Notification Center"
-                    color: footerArea.containsMouse ? notifications.settings.popupTextColor : notifications.settings.popupSecondaryTextColor
-                    font: notifications.settings.popupSmallFont
+                TextButton {
+                    glyph: "settings"
+                    text: qsTr("Settings")
+                    onClicked: windowsSettings.start()
                 }
-
-                Text {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: notifications.settings.popupIcons.open
-                    color: notifications.settings.popupTextColor
-                    opacity: footerArea.containsMouse ? 1 : 0.75
-                    font.family: notifications.settings.popupIconFont.family
-                    font.weight: notifications.settings.popupIconFont.weight
-                    font.variableAxes: notifications.settings.popupIconFont.variableAxes
-                    font.pixelSize: notifications.settings.footerIconSize
+                Item {
+                    Layout.fillWidth: true
                 }
-
-                MouseArea {
-                    id: footerArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                TextButton {
+                    glyph: notifications.settings.popupIcons.open
+                    text: qsTr("Notification center")
                     onClicked: center.openNotificationCenter()
                 }
             }

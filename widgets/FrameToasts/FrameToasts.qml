@@ -5,11 +5,13 @@ import QtQuick.Layouts
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
+import "../FrameWelcome"
 import "../../layouts"
 
 // Caelestia's notification popups: each new notification slides out of the upper end of a side bar as a card and
-// leaves after a while; resting the pointer on one keeps it. Click a card to open it, the cross to put it away (it
-// stays in Windows' notification center).
+// leaves after a while; resting the pointer on one keeps it. A new one from an app already showing takes its card and
+// counts them. Click a card to open it, the cross or a middle click to put it away (it stays in Windows' notification
+// center).
 // Windows would show its own banners as well, so with suppressNative it turns Windows' Do not disturb to
 // "priority", which keeps notifications coming into the center without banners. "Alarms only" silences these
 // popups too, and is what FrameUtilities' Do not disturb toggle switches to.
@@ -21,8 +23,8 @@ Item {
     // On every screen's bar, but only the main screen's shows the cards
     readonly property bool primary: Qt.application.screens.length > 0 && Qt.application.screens[0].name === bar.screenName
 
-    // How long a card stays, in milliseconds
-    property int timeout: 6000
+    // How long a card stays, in milliseconds; 0 shows no cards, and Windows shows its own banners again
+    property int timeout: ThemeSettings.toastTimeout
     property int maxShown: 4
     property int cardWidth: 340
     property bool suppressNative: true
@@ -46,6 +48,7 @@ Item {
     implicitHeight: 0
 
     Component.onDestruction: drawer.hide()
+    onTimeoutChanged: hideNativeBanners()
 
     function collect() {
         const fresh = []
@@ -53,13 +56,24 @@ Item {
             if (seen[notification.id])
                 continue
             seen[notification.id] = true
-            if (primed && !quiet)
+            if (primed && !quiet && timeout > 0)
                 fresh.push(notification)
         }
         // Newest first in the list, so the oldest new one goes in first and ends up lowest
         for (const notification of fresh.reverse()) {
+            const app = `${notification.appId}|${notification.appName}`
+            let count = 1
+            for (let i = 0; i < shown.count; i++) {
+                if (shown.get(i).app === app) {
+                    count += shown.get(i).count
+                    shown.remove(i)
+                    break
+                }
+            }
             shown.insert(0, {
                 nid: notification.id,
+                app,
+                count,
                 appName: notification.appName || qsTr("Notification"),
                 title: notification.title,
                 body: notification.body,
@@ -83,8 +97,12 @@ Item {
     }
 
     function hideNativeBanners() {
-        if (primary && suppressNative && dnd.available && dnd.status === "disabled")
+        if (!primary || !suppressNative || !dnd.available)
+            return
+        if (timeout > 0 && dnd.status === "disabled")
             dnd.setStatus("priority")
+        else if (timeout === 0 && dnd.status === "priority")
+            dnd.setStatus("disabled")
     }
 
     NotificationCenter {
@@ -149,6 +167,7 @@ Item {
                     id: card
 
                     required property int nid
+                    required property int count
                     required property string appName
                     required property string title
                     required property string body
@@ -195,7 +214,7 @@ Item {
 
                                 Label {
                                     Layout.fillWidth: true
-                                    text: card.appName
+                                    text: card.count > 1 ? qsTr("%1 · %2 new").arg(card.appName).arg(card.count) : card.appName
                                     color: toasts.secondaryColor
                                     font.pixelSize: 11
                                 }
@@ -244,8 +263,10 @@ Item {
                     }
 
                     TapHandler {
-                        onTapped: {
-                            center.activate(card.nid)
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                        onTapped: (eventPoint, button) => {
+                            if (button === Qt.LeftButton)
+                                center.activate(card.nid)
                             toasts.remove(card.nid)
                         }
                     }

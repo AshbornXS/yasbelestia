@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import QtQuick.Templates as T
+import Yasb.Common
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
@@ -167,7 +168,7 @@ Item {
     Component {
         id: overlay
 
-        Window {
+        PopupWindow {
             id: window
 
             required property rect area

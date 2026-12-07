@@ -1,13 +1,14 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
+import Yasb.Common
 import Yasb.Bar
 
 // One panel for a whole bar, shared by every widget that declares `property Component popout`. Hovering such a
 // widget grows the panel out of the bar beside it with the contents sliding out from behind the bar; moving to
 // another widget slides and resizes the panel to it while the old contents fade out and the new ones fade in, and a
 // spring squashes and stretches it along its motion. Drawn in the bar's color, with curves into the bar's edge.
-Window {
+PopupWindow {
     id: popout
 
     required property BarBase bar
@@ -66,9 +67,11 @@ Window {
     // The panel's size across and along the bar, and where it starts along the bar, for the front contents
     readonly property real targetDepth: frontItem ? (vertical ? frontItem.implicitWidth : frontItem.implicitHeight) + 2 * padding : 0
     readonly property real targetLength: frontItem ? (vertical ? frontItem.implicitHeight : frontItem.implicitWidth) + 2 * padding : 0
+    // Where the panel was, for when its widget goes away, such as a taskbar icon whose last window closed
+    property real keptStart: 0
     readonly property real targetStart: {
         if (!widget)
-            return 0
+            return keptStart
         const origin = widget.mapToItem(bar, 0, 0)
         const center = vertical ? origin.y + widget.height / 2 : origin.x + widget.width / 2
         return Math.max(fillet, Math.min(center - targetLength / 2, barLength - targetLength - fillet))
@@ -77,6 +80,10 @@ Window {
     property real depth: targetDepth
     property real length: targetLength
     property real start: targetStart
+
+    onTargetStartChanged: if (widget) keptStart = targetStart
+    // A widget destroyed while its panel shows: the panel closes where it is
+    onWidgetChanged: if (!widget && visible) close()
     // The overshooting curve takes the reveal past 1 while opening and below 0 while closing
     readonly property real shownDepth: Math.max(0, depth * reveal)
 
@@ -310,10 +317,16 @@ Window {
     readonly property bool held: widget?.keepOpen === true
 
     onHoveredWidgetChanged: refresh()
-    //onHeldChanged: refresh()
+    // Once the widget lets go, such as the tray after an app's menu or window took over, the panel closes as usual
+    onHeldChanged: if (!held) refresh()
     onReservedChanged: {
         if (visible)
             place()
+    }
+    // Contents that grow while shown, such as a section opened inside them, take the window with them
+    onTargetDepthChanged: {
+        if (visible)
+            reserved = Math.max(reserved, reserveFor(targetDepth))
     }
     onAfterAnimating: {
         if (framesUntilHidden === 0)
@@ -420,10 +433,12 @@ Window {
     // Activate the shared panel at that point, not only when it first opens.
     Connections {
         target: popout.widget
+        // Most widgets have no takesFocus
+        ignoreUnknownSignals: true
 
-        // function onTakesFocusChanged() {
-        //     Qt.callLater(popout.syncInputFocus)
-        // }
+        function onTakesFocusChanged() {
+            Qt.callLater(popout.syncInputFocus)
+        }
     }
 
     Connections {

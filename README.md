@@ -21,15 +21,21 @@ A thin frame around your screen, panels that grow out of it, and colours taken f
 ## ✨ Features
 
 - 🖼️ **Frame** – four bars drawn as one frame with rounded inner corners, on the main screen or on every screen.
-- 🧩 **Workspaces** – [komorebi](https://github.com/LGUG2Z/komorebi) workspaces as pills; the active one shows its
-  windows' icons. Above them, a live drawing of the layout that opens a layout picker and start/stop/reload/pause.
+- 🧩 **Workspaces** – workspaces of [komorebi](https://github.com/LGUG2Z/komorebi),
+  [GlazeWM](https://github.com/glzr-io/glazewm) or [LeopardWM](https://github.com/jcardama/LeopardWM) as pills; the
+  active one shows its windows' icons. With komorebi, above them, a live drawing of the layout that opens a layout
+  picker and start/stop/reload/pause. Without one, Windows' virtual desktops in the same pills (or nothing, in the
+  guide's settings).
+- 📌 **App bar** – optional, under the workspaces: pinned apps and open windows, one icon per app; right-click one,
+  or the active window, for its details.
 - 🪟 **Active window** – icon and title, with a live thumbnail on hover.
 - 🔊 **Status pill** – sound and microphone, network, Bluetooth (hidden without an adapter), battery and
   notifications, each with its own panel.
 - 📊 **Dashboard** – hover the top edge for an overview, media with synced lyrics ([lrclib](https://lrclib.net)),
   performance graphs and the weather.
-- 🎛️ **Right edge** – notification toasts, a volume/brightness OSD, a session menu and a utilities panel with quick
-  toggles, notification history, colour scheme, power mode and a Pomodoro timer.
+- 🎛️ **Right edge** – notification toasts, a volume/brightness OSD, a session menu and a utilities panel with a control
+  centre like Windows' quick settings (tiles and the battery), updates (Windows, winget, Scoop and the theme),
+  power mode and a Pomodoro timer.
 - 🔎 **Launcher** – `Alt+Space` or a click on the bottom edge's middle: apps with their icons, `/` files, `=` maths, `>` system
   commands, `?` the web, and `:` the theme's actions (colour scheme, dark or light).
 - 📝 **Notes and tasks** – hover the top edge's right end: quick notes to pin or edit in place, and tasks to tick
@@ -53,8 +59,8 @@ A thin frame around your screen, panels that grow out of it, and colours taken f
 | ![Launcher](.github/screenshots/launcher.png) | ![Small player](.github/screenshots/player.png) |
 | **Notes** | **Tasks** |
 | ![Notes](.github/screenshots/notes.png) | ![Tasks](.github/screenshots/tasks.png) |
-| **Welcome** | **Setup check** |
-| ![Welcome](.github/screenshots/welcome.gif) | ![Setup check](.github/screenshots/setup.png) |
+| **Welcome** | **Settings** |
+| ![Welcome](.github/screenshots/welcome.gif) | ![Settings](.github/screenshots/settings.png) |
 
 | komorebi | Tray | Sound |
 |---|---|---|
@@ -67,14 +73,16 @@ A thin frame around your screen, panels that grow out of it, and colours taken f
 ## 📦 Requirements
 
 - YASB 3.0 (the QML rewrite, alpha)
-- komorebi and whkd
+- Optional, a tiling window manager: komorebi with whkd, GlazeWM, or LeopardWM with its GlazeWM compatibility on
+  (Settings, or `[glazewm_compat]` `enabled = true` in its config) for the workspaces; without one they're Windows'
+  virtual desktops
 - Fonts: [Rubik](https://fonts.google.com/specimen/Rubik) and [Material Symbols Rounded](https://fonts.google.com/icons),
   downloaded from Google's repositories and installed in Windows for your user on the first start, without
   administrator rights
 - Windows' "Automatically hide the taskbar" on, as the frame takes the taskbar's place (the guide turns it on)
 - matugen – `cargo install matugen` (looked up on the `PATH`, then in `~/.cargo/bin`)
 - Optional: Wallpaper Engine, tacky-borders, Claude Code signed in for the Claude card, and
-  [PawnIO](https://pawnio.eu) for the CPU temperature on AMD Ryzen (see below)
+  [PawnIO](https://pawnio.eu) for the temperatures, clocks and voltages (see below)
 
 ## 🚀 Install
 
@@ -84,7 +92,7 @@ yasbc addons install https://github.com/AshbornXS/yasbelestia
 
 It replaces your config folder, which YASB first saves as a ZIP file in `~\.config\yasb-backups`, and restarts YASB.
 YASB warns first, as the theme isn't in YASB's reviewed addons. The bars appear on the main screen, and the welcome
-guide opens. Update it with `yasbc addons update ashbornxs.yasbelestia`.
+guide opens. Update it from the utilities panel, or with `yasbc addons update ashbornxs.yasbelestia`.
 
 Or with git, after backing up `~\.config\yasb`:
 
@@ -96,10 +104,13 @@ yasbc reload
 ## 👋 First start
 
 A welcome guide opens on the first start. It checks what the theme needs, picks the colours and the settings (the
-weather's place, units, clock, screen recorder, wallpaper source, the screens the frame is on, YASB's update check
-and the taskbar's auto-hide), shows where things are and offers the extras.
+weather's place, units, clock, screen recorder, wallpaper source, the workspaces' icons, empty workspaces and virtual
+desktops without a window manager, the app bar, opening the launcher on hover, how long notification pop-ups stay,
+what komorebi starts with (whkd, masir, komorebi-bar), the screens the frame is on, YASB's update check and the
+taskbar's auto-hide and the shortcuts), shows where things are and offers the extras.
 After an update it shows what changed instead. The bar menu opens the guide, its settings and the changes again.
-The settings are kept in `%LOCALAPPDATA%\YASB\yasbelestia-settings.json`, so updates of the theme keep them.
+The settings and what the theme remembers are kept in `%LOCALAPPDATA%\YASB\yasbelestia.json`, so updates of the
+theme keep them.
 
 The version is `version` in [manifest.json](manifest.json) and the notes are in [changelog.json](changelog.json): for a
 new release, raise the one and add an entry to the other.
@@ -112,10 +123,12 @@ new release, raise the one and add an entry to the other.
 | Top edge, right end | Notes and tasks (click in the panel to type) |
 | Right edge, middle | Volume and brightness |
 | Right edge, bottom | Utilities |
-| `Alt+Space`, or a click on the bottom edge's middle | Launcher (`hotkey` and `openOnHover` in [FrameLauncher.qml](widgets/FrameLauncher/FrameLauncher.qml)) |
+| `Alt+Space`, or a click on the bottom edge's middle | Launcher (opening on hover is in the guide's settings) |
 | `Alt+Shift+U` | Session menu |
 | `Alt+B` | Wallpaper picker, on the screen under the pointer |
 | Right-click a bar | Bar menu, with the welcome guide and what's new |
+
+The shortcuts change in the guide's settings, under Shortcuts, where the dashboard can have one too.
 
 ## 🌄 Wallpapers
 
@@ -127,17 +140,21 @@ Set `source` at the top of [FrameWallpapers.qml](widgets/FrameWallpapers/FrameWa
 | `folders` | Pictures in `folders` (your Pictures folder when empty) |
 | `wallpaperengine` | The Wallpaper Engine playlist named in `playlist` (`YASB`; every wallpaper until it exists) |
 
-## 🌡️ CPU temperature
+## 🌡️ Sensors
 
-Windows only gives the CPU temperature to administrators. On AMD Ryzen with [PawnIO](https://pawnio.eu) installed,
+Windows only gives the processor's sensors to administrators. With [PawnIO](https://pawnio.eu) installed
+(`winget install namazso.PawnIO`), the guide's extras, or
 
 ```powershell
-& "$env:USERPROFILE\.config\yasb\widgets\FrameDashboard\cpu-temp.ps1" -Install
+& "$env:USERPROFILE\.config\yasb\widgets\FrameDashboard\sensors.ps1" -Install
 ```
 
-asks for administrator rights once, downloads PawnIO's signed `AMDFamily17` module, copies it and the script to
-`%ProgramFiles%\yasbelestia` and registers a startup task that runs the script as SYSTEM, writing the temperature
-there for the dashboard. `-Uninstall` removes both. Without it the dashboard leaves the temperature out.
+ask for administrator rights once, download [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)'s
+library (a pinned release, checked by its SHA256), copy it and the script to `%ProgramFiles%\yasbelestia` and register
+a startup task that runs the script as SYSTEM. It writes the temperature, clock, voltage and power of the CPU (Intel or
+AMD) and the GPU (NVIDIA, AMD or Intel) to `sensors.json` there for the dashboard, every two seconds; it opens no port.
+`-Uninstall` removes both. Without it the dashboard shows what YASB reads: the CPU's clock, the GPU's temperature
+and power, and an NVIDIA card's clock.
 
 ## 🎨 Colours
 
@@ -149,7 +166,7 @@ sets it to a picture of what it shows) and runs [matugen/apply.ps1](matugen/appl
 | `yasb-theme.template` | `themes/matugen.qml` |
 | `tacky-colors.template` | komorebi's `border_colours` (saved and applied live) and the colour lines of `~\.config\tacky-borders\config.yaml` |
 
-Edit the templates, not their output. The scheme variant and dark/light mode are picked in the utilities panel and
+Edit the templates, not their output. The scheme variant and dark/light mode are picked in the guide's settings and
 kept in `matugen/scheme.txt`. To colour more apps, add a `matugen/local.ps1`; `apply.ps1` runs it with matugen's
 path, the picture, the mode and the scheme, and git ignores it.
 
@@ -174,6 +191,8 @@ Each widget's options are the properties at the top of its QML file.
   keep the same files, so those addons' widgets show the same notes and tasks
 - [Rubik](https://github.com/googlefonts/rubik) (SIL Open Font License 1.1) and
   [Material Symbols](https://github.com/google/material-design-icons) (Apache License 2.0), both by Google
+- [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (Mozilla Public License 2.0),
+  whose library the sensors use, downloaded when they're installed
 
 ## 📄 License
 

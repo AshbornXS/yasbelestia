@@ -5,23 +5,27 @@ import QtQuick.Controls
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
+import "../FrameWelcome"
 
-// komorebi workspaces as pills instead of numbers or names: the workspace the monitor shows is a long pill in the
-// accent colour, workspaces with windows are short pills and empty ones are dots. Click a pill to switch to it.
-// The active pill grows to hold the icons of its windows; click an icon to focus that window.
-// Add  KomorebiPills  to a bar's widgets in config.yaml
+// The workspaces of komorebi, GlazeWM or LeopardWM (with its GlazeWM compatibility on) as pills instead of numbers or
+// names: the workspace the monitor shows is a long pill in the accent colour, workspaces with windows are short pills
+// and empty ones are dots. Click a pill to switch to it. The active pill grows to hold the icons of its windows; click
+// an icon to focus that window. With no window manager running, the pills are Windows' virtual desktops, unless
+// that's turned off in the welcome guide's settings.
 Item {
     id: root
 
     required property BarBase bar
     readonly property Theme theme: bar.theme
-    // Shown while komorebi is not running; empty hides the widget then
+    // Shown while no window manager is running; empty hides the widget then
     property string offlineLabel: ""
-    property bool hideEmptyWorkspaces: false
+    property bool hideEmptyWorkspaces: ThemeSettings.hideEmptyWorkspaces
+    // Windows' virtual desktops while no window manager runs; off shows nothing then
+    property bool virtualDesktops: ThemeSettings.virtualDesktops
     // Scroll over the widget to switch workspaces: down for the next one, up for the previous one
     property bool enableScrollSwitching: true
     property bool reverseScrollDirection: false
-    // The workspace's name, or its number when komorebi has no name for it, while the pointer rests on a pill
+    // The workspace's name, or its number when it has no name, while the pointer rests on a pill
     property bool tooltip: false
     // Length of each pill along the bar, in pixels: the active workspace, one with windows, an empty one
     property int activeLength: 32
@@ -45,7 +49,7 @@ Item {
     property color emptyColor: theme.colors.border
     property color hoveredColor: activeColor
     // Icons of the active workspace's windows inside its pill
-    property bool showAppIcons: true
+    property bool showAppIcons: ThemeSettings.workspaceIcons
     property int iconSize: 16
     property int iconSpacing: 6
     // Space between the icons and the pill's sides, and between the icons and its ends, in pixels
@@ -64,17 +68,39 @@ Item {
     font.pixelSize: theme.bar.font.pixelSize
     font.weight: theme.bar.font.weight
 
-    readonly property bool shown: workspaceModel.connected || offlineLabel !== ""
-    // The workspace clicked or scrolled to stretches at once. komorebi reports the switch a moment later, and until
-    // then the old workspace would still look active
+    // komorebi's workspaces, or else GlazeWM's, or else Windows' virtual desktops, in the same shape: index, name,
+    // active, populated and icons
+    readonly property bool tiling: komorebi.connected || (glazewm?.connected ?? false)
+    readonly property bool connected: tiling || (virtualDesktops && desktops.desktops.length > 0)
+    readonly property var workspaces: komorebi.connected ? komorebi.workspaces
+        : glazewm?.connected ? glazewm.workspaces.map((workspace, index) => ({ index: index,
+            name: workspace.displayName || workspace.name, id: workspace.name, active: workspace.displayed,
+            populated: workspace.windowCount > 0, icons: workspace.icons }))
+        : desktops.desktops.map(desktop => ({ index: desktop.number - 1, name: desktop.name,
+            active: desktop.number === desktops.current, populated: desktop.populated,
+            icons: desktop.number === desktops.current ? desktopIcons : [] }))
+    // The icons of the windows on this screen in the desktop in view, as the window managers give them
+    readonly property var desktopIcons: {
+        if (tiling || !virtualDesktops || !showAppIcons)
+            return []
+        const icons = []
+        for (const app of here.apps) {
+            for (const window of hideDuplicates ? app.windows.slice(0, 1) : app.windows)
+                icons.push({ hwnd: window.hwnd, title: window.title, source: window.icon || app.icon })
+        }
+        return maxIcons > 0 ? icons.slice(0, maxIcons) : icons
+    }
+    readonly property bool shown: connected || offlineLabel !== ""
+    // The workspace clicked or scrolled to stretches at once. The window manager reports the switch a moment later,
+    // and until then the old workspace would still look active
     property int switchingTo: -1
-    readonly property int activeIndex: (workspaceModel.workspaces.find(
+    readonly property int activeIndex: (workspaces.find(
         workspace => switchingTo >= 0 ? workspace.index === switchingTo : workspace.active) ?? null)?.index ?? -1
     property real scrolled: 0
     property AbstractButton hoveredPill: null
 
-    implicitWidth: !shown ? 0 : workspaceModel.connected ? pills.implicitWidth : offline.implicitWidth
-    implicitHeight: !shown ? 0 : workspaceModel.connected ? pills.implicitHeight : offline.implicitHeight
+    implicitWidth: !shown ? 0 : connected ? pills.implicitWidth : offline.implicitWidth
+    implicitHeight: !shown ? 0 : connected ? pills.implicitHeight : offline.implicitHeight
     visible: shown
 
     function nameOf(workspace: var): string {
@@ -86,7 +112,17 @@ Item {
             return
         switchingTo = index
         switchTimeout.restart()
-        workspaceModel.activateWorkspace(index)
+        if (komorebi.connected)
+            komorebi.activateWorkspace(index)
+        else if (glazewm?.connected)
+            glazewm.activateWorkspace(workspaces[index].id)
+        else
+            desktops.switchTo(index + 1)
+    }
+
+    onWorkspacesChanged: {
+        if (!connected || workspaces[switchingTo]?.active)
+            switchingTo = -1
     }
 
     SystemPalette {
@@ -94,9 +130,20 @@ Item {
     }
 
     KomorebiWorkspacesModel {
-        id: workspaceModel
+        id: komorebi
         screenName: root.bar?.screenName ?? ""
         appIcons: ({ enabledActive: root.showAppIcons, maxIcons: root.maxIcons, hideDuplicates: root.hideDuplicates })
+    }
+
+    // GlazeWM, or LeopardWM through the same endpoint; only without komorebi, as it retries every 4 seconds while missing
+    readonly property var glazewm: glazewmLoader.item
+    Loader {
+        id: glazewmLoader
+        active: !komorebi.connected
+        sourceComponent: GlazewmWorkspaceList {
+            screenName: root.bar?.screenName ?? ""
+            appIcons: ({ enabledActive: root.showAppIcons, maxIcons: root.maxIcons, hideDuplicates: root.hideDuplicates })
+        }
     }
 
     // Only to focus a window when its icon is clicked
@@ -104,18 +151,21 @@ Item {
         id: apps
     }
 
-    Connections {
-        target: workspaceModel
+    // Without a window manager
+    VirtualDesktops {
+        id: desktops
+    }
 
-        function onDataChanged() {
-            if (!workspaceModel.connected || workspaceModel.workspaces[root.switchingTo]?.active)
-                root.switchingTo = -1
-        }
+    // The windows of the virtual desktop in view; Windows cloaks those of the others
+    TaskbarApps {
+        id: here
+        screenName: root.bar?.screenName ?? ""
+        onlyVisible: true
     }
 
     Timer {
         id: switchTimeout
-        // komorebi didn't switch, so the workspace it shows is active again
+        // The window manager didn't switch, so the workspace it shows is active again
         interval: 1500
         onTriggered: root.switchingTo = -1
     }
@@ -123,7 +173,7 @@ Item {
     Text {
         id: offline
         anchors.verticalCenter: parent.verticalCenter
-        visible: !workspaceModel.connected && root.shown
+        visible: !root.connected && root.shown
         text: root.offlineLabel
         textFormat: Text.PlainText
         color: root.textColor
@@ -142,7 +192,7 @@ Item {
         anchors.verticalCenter: root.vertical ? undefined : parent.verticalCenter
         anchors.horizontalCenter: root.vertical ? parent.horizontalCenter : undefined
         flow: root.vertical ? Flow.TopToBottom : Flow.LeftToRight
-        visible: workspaceModel.connected
+        visible: root.connected
         // With each pill's spacing / 2, the ends get the same room as the sides
         topPadding: root.vertical ? root.crossPadding - root.spacing / 2 : 0
         bottomPadding: topPadding
@@ -150,7 +200,7 @@ Item {
         rightPadding: leftPadding
 
         Repeater {
-            model: workspaceModel.workspaces
+            model: root.workspaces
 
             delegate: AbstractButton {
                 id: pill
@@ -277,7 +327,7 @@ Item {
     }
 
     WheelHandler {
-        enabled: root.enableScrollSwitching && workspaceModel.connected
+        enabled: root.enableScrollSwitching && root.connected
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => {
             // A touchpad scrolls in small steps, which add up to one workspace per mouse wheel notch
@@ -286,9 +336,9 @@ Item {
                 return
             const delta = root.reverseScrollDirection ? -root.scrolled : root.scrolled
             root.scrolled = 0
-            // From the workspace shown as active, so each notch moves one on before komorebi has caught up.
-            // Up goes to the previous workspace and down to the next, both wrapping around
-            const count = workspaceModel.workspaces.length
+            // From the workspace shown as active, so each notch moves one on before the window manager has caught
+            // up. Up goes to the previous workspace and down to the next, both wrapping around
+            const count = root.workspaces.length
             if (root.activeIndex >= 0)
                 root.switchTo((root.activeIndex + (delta > 0 ? count - 1 : 1)) % count)
         }

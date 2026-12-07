@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Shapes
+import Yasb.Common
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
@@ -27,7 +28,8 @@ Item {
     property string locationId: "weather"
     // metric or imperial
     property string units: ThemeSettings.units
-    property string windowManager: "komorebi"
+    // The window manager running, found each time the dashboard opens
+    property string windowManager: ""
     // The curves where the panel meets the bar, its bottom corners and the space around its contents
     property real fillet: 18
     property real cornerRadius: 24
@@ -61,8 +63,7 @@ Item {
     // The tab shown; it stays when the dashboard closes
     property int currentTab: 0
     // Whether the small player under the top bar's middle shows while the dashboard is closed, kept across restarts
-    readonly property string mediaPinFile: "%LOCALAPPDATA%/YASB/yasbelestia-media-pin.txt"
-    property bool mediaPinned: FileStore.read(mediaPinFile).trim() === "true"
+    readonly property bool mediaPinned: ThemeSettings.mediaPinned
     // The small player and the notification cards show on the main screen only
     readonly property bool primary: Qt.application.screens.length > 0 && Qt.application.screens[0].name === bar.screenName
     readonly property bool miniShown: mediaPinned && primary && player.available && !panel.visible
@@ -72,8 +73,7 @@ Item {
         .find(w => w.process.toLowerCase() === player.process.toLowerCase())?.icon ?? ""
 
     function togglePin() {
-        mediaPinned = !mediaPinned
-        FileStore.write(mediaPinFile, String(mediaPinned))
+        ThemeSettings.set("mediaPinned", !mediaPinned)
     }
 
     onMiniShownChanged: miniShown ? mini.open(false) : mini.close()
@@ -94,6 +94,9 @@ Item {
         active: panel.visible || dashboard.miniShown
         sourceComponent: WindowList {}
     }
+    // What the pages read beside the dashboard's own properties
+    readonly property var services: ({ forecast, power, player, claudeUsage, monitors, panel })
+
     readonly property var tabs: [
         { name: qsTr("Dashboard"), glyph: "dashboard" },
         { name: qsTr("Media"), glyph: "music_note" },
@@ -131,6 +134,12 @@ Item {
         return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
     }
 
+    // Off until it's set in the welcome guide's settings
+    Hotkey {
+        keys: ThemeSettings.dashboardHotkey
+        onActivated: dashboard.toggle()
+    }
+
     function toggle() {
         if (panel.visible && !exit.running)
             close()
@@ -154,6 +163,10 @@ Item {
         panel.framesUntilHidden = 0
         now = new Date()
         power.refresh()
+        windowManagerCheck.run()
+        sensorsInstalled = FileStore.exists(sensorsFile)
+        if (cpuName === "")
+            cpuNameCheck.run()
         claudeUsage.run()
         fetchLyrics()
         panel.place()
@@ -219,7 +232,8 @@ Item {
     NowPlaying {
         id: player
 
-        positionInterval: 1000
+        // Each second while the position shows; rarely while nothing shows it
+        positionInterval: panel.visible || dashboard.miniShown ? 1000 : 30000
         onThumbnailChanged: dashboard.coverTries = 0
     }
 
@@ -440,6 +454,23 @@ Item {
     }
 
     Process {
+        id: cpuNameCheck
+
+        command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+            "(Get-CimInstance Win32_Processor | Select-Object -First 1).Name"]
+        onFinished: dashboard.cpuName = output.trim()
+    }
+
+    Process {
+        id: windowManagerCheck
+
+        command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+            "(Get-Process komorebi, glazewm, leopardwm -ErrorAction SilentlyContinue | Select-Object -First 1).Name"]
+        onFinished: dashboard.windowManager = ({ komorebi: "komorebi", glazewm: "GlazeWM", leopardwm: "LeopardWM" })[
+            output.trim()] ?? qsTr("No tiling")
+    }
+
+    Process {
         id: claudeUsage
 
         command: [(Environment.value("SystemRoot") || "C:/Windows") + "/System32/WindowsPowerShell/v1.0/powershell.exe",
@@ -449,6 +480,14 @@ Item {
         interval: 300000
         timeout: 25000
         active: panel.visible
+    }
+
+    Process {
+        command: ["nvidia-smi.exe", "--query-gpu=clocks.gr", "--format=csv,noheader,nounits"]
+        interval: 2000
+        active: panel.visible && dashboard.currentTab === 2 && !dashboard.sensors.gpu
+        onFinished: dashboard.gpuClock = parseInt(output) || 0
+        onFailed: dashboard.gpuClock = 0
     }
 
     // Read only while the dashboard shows
@@ -471,8 +510,27 @@ Item {
     property list<real> downloadHistory: []
     property list<real> uploadHistory: []
     property int historyLength: 60
-    // The CPU temperature cpu-temp.ps1 writes as "<degrees C> <unix seconds>"; "" while there is no fresh one
-    property string cpuTemp: ""
+    // What sensors.ps1 reads as administrator, when it's installed: cpu and gpu, each with temp, clock, voltage and
+    // power; empty while there is no fresh reading
+    property var sensors: ({})
+    readonly property string sensorsFile: "%ProgramFiles%/yasbelestia/sensors.json"
+    property bool sensorsInstalled: FileStore.exists(sensorsFile)
+    // The lowest and highest temperature of cpu and gpu since YASB started
+    property var extremes: ({})
+    // The processor's name, for when sensors.ps1 isn't installed; read once
+    property string cpuName: ""
+
+    function range(part: string): string {
+        const known = extremes[part]
+        return known ? qsTr("%1 – %2 °C").arg(Math.round(known.min)).arg(Math.round(known.max)) : ""
+    }
+    // The NVIDIA card's core clock in MHz, from nvidia-smi while the performance page shows without sensors.ps1
+    property int gpuClock: 0
+
+    // The parts of a detail line that have a value, joined
+    function join(parts: list<string>): string {
+        return parts.filter(part => part !== "").join(" · ")
+    }
 
     function sample(list: list<real>, value: real): list<real> {
         const next = Array.from(list)
@@ -502,15 +560,34 @@ Item {
             dashboard.memoryHistory = dashboard.sample(dashboard.memoryHistory, readings.memory.data?.virtual?.percent ?? 0)
             dashboard.downloadHistory = dashboard.sample(dashboard.downloadHistory, readings.network.data?.downloadRate ?? 0)
             dashboard.uploadHistory = dashboard.sample(dashboard.uploadHistory, readings.network.data?.uploadRate ?? 0)
-            const tempFile = "%ProgramFiles%/yasbelestia/cpu-temp.txt"
-            const [celsius, written] = (FileStore.exists(tempFile) ? FileStore.read(tempFile) : "").trim().split(" ").map(Number)
-            dashboard.cpuTemp = Date.now() / 1000 - written < 10 ? `${Math.round(celsius)} °C` : ""
         }
     }
 
-    component Card: Rectangle {
-        color: dashboard.cardColor
-        radius: dashboard.cardRadius
+    // sensors.ps1's readings, also while the dashboard is closed, so the lowest and highest temperatures cover the
+    // whole time YASB runs
+    Timer {
+        interval: 2000
+        repeat: true
+        running: dashboard.sensorsInstalled
+        triggeredOnStart: true
+        onTriggered: {
+            let reading = {}
+            try {
+                reading = JSON.parse(FileStore.read(dashboard.sensorsFile) || "{}")
+            } catch (e) {
+                // Read while it was being written; the next one has it whole
+            }
+            dashboard.sensors = Date.now() / 1000 - (reading.time ?? 0) < 10 ? reading : {}
+            const extremes = Object.assign({}, dashboard.extremes)
+            for (const part of ["cpu", "gpu"]) {
+                const temp = dashboard.sensors[part]?.temp
+                if (!temp)
+                    continue
+                const known = extremes[part] ?? { min: temp, max: temp }
+                extremes[part] = { min: Math.min(known.min, temp), max: Math.max(known.max, temp) }
+            }
+            dashboard.extremes = extremes
+        }
     }
 
     component Label: Text {
@@ -521,177 +598,7 @@ Item {
         elide: Text.ElideRight
     }
 
-    // A rounded track filled from the bottom, with its name under it
-    component Meter: ColumnLayout {
-        id: meter
-
-        required property string name
-        // 0 to 100
-        required property real value
-
-        spacing: 8
-
-        Rectangle {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.fillHeight: true
-            implicitWidth: 12
-            radius: width / 2
-            color: dashboard.trackColor
-
-            Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: Math.max(width, parent.height * Math.min(100, meter.value) / 100)
-                radius: width / 2
-                color: dashboard.accentColor
-
-                Behavior on height {
-                    NumberAnimation { duration: 400; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
-                }
-            }
-        }
-
-        Label {
-            Layout.alignment: Qt.AlignHCenter
-            text: meter.name
-            color: dashboard.secondaryColor
-            font.pixelSize: 11
-            font.weight: 600
-        }
-    }
-
-    // A card with an open ring that fills clockwise from its lower left, the value in the middle and details under it
-    component Gauge: Card {
-        id: gauge
-
-        required property string title
-        // 0 to 100
-        required property real value
-        property list<string> details
-        // The last minute, 0 to 100, drawn under the details when given
-        property list<real> history: []
-
-        implicitWidth: 220
-        implicitHeight: gaugeColumn.implicitHeight + 40
-
-        ColumnLayout {
-            id: gaugeColumn
-
-            anchors.centerIn: parent
-            spacing: 4
-
-            Item {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.bottomMargin: 8
-                implicitWidth: 140
-                implicitHeight: 140
-
-                Shape {
-                    anchors.fill: parent
-                    preferredRendererType: Shape.CurveRenderer
-
-                    ShapePath {
-                        fillColor: "transparent"
-                        strokeColor: dashboard.trackColor
-                        strokeWidth: 10
-                        capStyle: ShapePath.RoundCap
-
-                        PathAngleArc {
-                            centerX: 70
-                            centerY: 70
-                            radiusX: 62
-                            radiusY: 62
-                            startAngle: 135
-                            sweepAngle: 270
-                        }
-                    }
-
-                    ShapePath {
-                        fillColor: "transparent"
-                        strokeColor: dashboard.accentColor
-                        strokeWidth: 10
-                        capStyle: ShapePath.RoundCap
-
-                        PathAngleArc {
-                            centerX: 70
-                            centerY: 70
-                            radiusX: 62
-                            radiusY: 62
-                            startAngle: 135
-                            sweepAngle: 270 * Math.max(0.001, Math.min(100, gauge.value) / 100)
-
-                            Behavior on sweepAngle {
-                                NumberAnimation { duration: 400; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
-                            }
-                        }
-                    }
-                }
-
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    spacing: 0
-
-                    Label {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: `${Math.round(gauge.value)}%`
-                        font.pixelSize: 26
-                        font.weight: 700
-                    }
-
-                    Label {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: gauge.title
-                        color: dashboard.secondaryColor
-                        font.weight: 600
-                    }
-                }
-            }
-
-            Repeater {
-                model: gauge.details
-
-                delegate: Label {
-                    required property string modelData
-
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.maximumWidth: gauge.implicitWidth - 24
-                    text: modelData
-                    color: dashboard.secondaryColor
-                }
-            }
-
-            HistoryGraph {
-                Layout.topMargin: 8
-                Layout.preferredWidth: gauge.implicitWidth - 40
-                Layout.preferredHeight: 44
-                visible: gauge.history.length > 1
-                values: gauge.history
-                lineColor: dashboard.accentColor
-                gridColor: dashboard.theme.colors.divider
-            }
-        }
-    }
-
-    component Control: Text {
-        id: control
-
-        signal clicked
-
-        color: enabled ? dashboard.textColor : dashboard.tertiaryColor
-        font.family: dashboard.iconFont.family
-        font.pixelSize: 18
-        padding: 4
-
-        HoverHandler {
-            cursorShape: Qt.PointingHandCursor
-        }
-
-        TapHandler {
-            onTapped: control.clicked()
-        }
-    }
-
-    Window {
+    PopupWindow {
         id: panel
 
         property real reveal: 0
@@ -1000,6 +907,8 @@ Item {
                 StackLayout {
                     id: pages
 
+                    // Each page takes the dashboard from here, as a page's own property of that name would shadow its id
+                    readonly property Item host: dashboard
                     property int previous: dashboard.currentTab
                     readonly property Item page: children[currentIndex] ?? null
 
@@ -1038,1561 +947,17 @@ Item {
                         easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1]
                     }
 
-            RowLayout {
-                spacing: dashboard.spacing
-
-                // Three columns, so the cards line up: weather over the time, you over the calendar, Claude over
-                // the CPU, memory and GPU
-                GridLayout {
-                    Layout.fillHeight: true
-                    columns: 3
-                    rowSpacing: dashboard.spacing
-                    columnSpacing: dashboard.spacing
-
-                    // Weather
-                    Card {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: dashboard.sideColumn
-                        implicitHeight: weatherRow.implicitHeight + 32
-
-                        RowLayout {
-                            id: weatherRow
-
-                            anchors.centerIn: parent
-                            spacing: 14
-
-                            Image {
-                                Layout.preferredWidth: 56
-                                Layout.preferredHeight: 56
-                                source: dashboard.picture(forecast.condition)
-                                sourceSize: Qt.size(56, 56)
-                            }
-
-                            ColumnLayout {
-                                spacing: 0
-
-                                Label {
-                                    text: forecast.ready ? forecast.values.temp : "--"
-                                    font.pixelSize: 28
-                                    font.weight: 600
-                                }
-
-                                Label {
-                                    Layout.maximumWidth: 130
-                                    text: forecast.ready ? forecast.values.condition_text : qsTr("No weather")
-                                    color: dashboard.secondaryColor
-                                }
-                            }
-                        }
+                    OverviewPage {
+                        dashboard: pages.host
                     }
-
-                    // You: your picture filling the card's height, then your name, Windows, the window manager and uptime
-                    Card {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: dashboard.middleColumn
-                        implicitWidth: userRow.implicitWidth + 28
-                        implicitHeight: 112
-
-                        RowLayout {
-                            id: userRow
-
-                            anchors.fill: parent
-                            anchors.margins: 14
-                            spacing: 16
-
-                            Item {
-                                Layout.preferredWidth: 84
-                                Layout.preferredHeight: 84
-                                Layout.alignment: Qt.AlignVCenter
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: dashboard.cardRadius - 6
-                                    color: dashboard.accentColor
-                                    visible: avatar.status !== Image.Ready
-
-                                    Label {
-                                        anchors.centerIn: parent
-                                        text: power.userName.charAt(0).toUpperCase()
-                                        color: dashboard.textOnAccentColor
-                                        font.pixelSize: 34
-                                        font.weight: 600
-                                    }
-                                }
-
-                                Image {
-                                    id: avatar
-
-                                    anchors.fill: parent
-                                    visible: false
-                                    source: power.avatar
-                                    sourceSize: Qt.size(192, 192)
-                                    fillMode: Image.PreserveAspectCrop
-                                }
-
-                                Rectangle {
-                                    id: avatarMask
-
-                                    anchors.fill: parent
-                                    radius: dashboard.cardRadius - 6
-                                    visible: false
-                                    layer.enabled: true
-                                }
-
-                                MultiEffect {
-                                    anchors.fill: parent
-                                    source: avatar
-                                    visible: avatar.status === Image.Ready
-                                    maskEnabled: true
-                                    maskSource: avatarMask
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignVCenter
-                                spacing: 6
-
-                                Repeater {
-                                    model: [
-                                        { glyph: "person", text: power.userName },
-                                        { glyph: "desktop_windows", text: "Windows" },
-                                        { glyph: "grid_view", text: dashboard.windowManager },
-                                        { glyph: "timer", text: dashboard.uptimeText(power.uptime) }
-                                    ]
-
-                                    delegate: RowLayout {
-                                        id: fact
-
-                                        required property var modelData
-
-                                        Layout.fillWidth: true
-                                        spacing: 10
-
-                                        Text {
-                                            Layout.alignment: Qt.AlignVCenter
-                                            text: fact.modelData.glyph
-                                            color: dashboard.accentColor
-                                            font.family: dashboard.iconFont.family
-                                            font.pixelSize: 16
-                                        }
-
-                                        Label {
-                                            Layout.fillWidth: true
-                                            Layout.alignment: Qt.AlignVCenter
-                                            text: fact.modelData.text
-                                            font.pixelSize: 13
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    MediaPage {
+                        dashboard: pages.host
                     }
-
-                    // Claude: each plan limit as a thin bar, with the time to its reset
-                    Card {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: dashboard.sideColumn
-                        implicitHeight: claudeColumn.implicitHeight + 28
-
-                        ColumnLayout {
-                            id: claudeColumn
-
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.margins: 14
-                            spacing: 6
-
-                            RowLayout {
-                                spacing: 6
-
-                                Text {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: "auto_awesome"
-                                    color: dashboard.accentColor
-                                    font.family: dashboard.iconFont.family
-                                    font.pixelSize: 16
-                                }
-
-                                Label {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: "Claude"
-                                    font.pixelSize: 13
-                                    font.weight: 600
-                                }
-                            }
-
-                            Repeater {
-                                model: dashboard.claudeLimits
-
-                                delegate: ColumnLayout {
-                                    id: limit
-
-                                    required property var modelData
-
-                                    Layout.fillWidth: true
-                                    spacing: 3
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-
-                                        Label {
-                                            Layout.fillWidth: true
-                                            text: limit.modelData.name
-                                            color: dashboard.secondaryColor
-                                            font.pixelSize: 11
-                                        }
-
-                                        Label {
-                                            text: `${Math.round(limit.modelData.percent)}%`
-                                            font.pixelSize: 11
-                                            font.weight: 600
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        implicitHeight: 5
-                                        radius: 2.5
-                                        color: dashboard.trackColor
-
-                                        Rectangle {
-                                            width: parent.width * Math.min(100, limit.modelData.percent) / 100
-                                            height: parent.height
-                                            radius: 2.5
-                                            color: limit.modelData.percent >= 80 ? dashboard.theme.colors.critical
-                                                : dashboard.accentColor
-                                        }
-                                    }
-
-                                    Label {
-                                        Layout.fillWidth: true
-                                        visible: text !== ""
-                                        text: dashboard.resetText(limit.modelData.resetsAt).split("\n")[0]
-                                        color: dashboard.tertiaryColor
-                                        font.pixelSize: 10
-                                    }
-                                }
-                            }
-
-                            Label {
-                                visible: dashboard.claudeLimits.length === 0
-                                text: claudeUsage.running ? qsTr("Reading…") : qsTr("No usage yet")
-                                color: dashboard.tertiaryColor
-                                font.pixelSize: 11
-                            }
-                        }
+                    PerformancePage {
+                        dashboard: pages.host
                     }
-
-                    // The time: the weekday above, hours in the accent beside the minutes, AM/PM and the date below
-                    Card {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: dashboard.sideColumn
-                        implicitHeight: timeColumn.implicitHeight + 32
-
-                        ColumnLayout {
-                            id: timeColumn
-
-                            anchors.centerIn: parent
-                            spacing: 4
-
-                            Label {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: Qt.locale().standaloneDayName(dashboard.now.getDay()).toUpperCase()
-                                color: dashboard.tertiaryColor
-                                font.pixelSize: 11
-                                font.weight: 600
-                                font.letterSpacing: 2
-                            }
-
-                            RowLayout {
-                                Layout.alignment: Qt.AlignHCenter
-                                spacing: 0
-
-                                Label {
-                                    text: dashboard.use24Hour ? Qt.formatTime(dashboard.now, "HH")
-                                        : Qt.formatTime(dashboard.now, "h AP").replace(/\s*[AP]M$/i, "")
-                                    color: dashboard.accentColor
-                                    font.pixelSize: 48
-                                    font.weight: 600
-                                }
-
-                                Label {
-                                    Layout.bottomMargin: 4
-                                    text: ":"
-                                    color: dashboard.tertiaryColor
-                                    font.pixelSize: 40
-                                    font.weight: 600
-                                }
-
-                                Label {
-                                    text: Qt.formatTime(dashboard.now, "mm")
-                                    font.pixelSize: 48
-                                    font.weight: 600
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.alignment: Qt.AlignHCenter
-                                spacing: 8
-
-                                Rectangle {
-                                    visible: !dashboard.use24Hour
-                                    implicitWidth: ampm.implicitWidth + 14
-                                    implicitHeight: 20
-                                    radius: 10
-                                    color: Qt.alpha(dashboard.accentColor, 0.18)
-
-                                    Label {
-                                        id: ampm
-
-                                        anchors.centerIn: parent
-                                        text: Qt.formatTime(dashboard.now, "AP")
-                                        color: dashboard.accentColor
-                                        font.pixelSize: 11
-                                        font.weight: 700
-                                    }
-                                }
-
-                                Label {
-                                    text: Qt.formatDate(dashboard.now, "d MMM yyyy")
-                                    color: dashboard.secondaryColor
-                                }
-                            }
-                        }
-                    }
-
-                    // This month, its days spread over the whole card
-                    Card {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: dashboard.middleColumn
-                        implicitHeight: 250
-
-                        ColumnLayout {
-                            id: calendar
-
-                            anchors.fill: parent
-                            anchors.margins: 14
-                            spacing: 4
-
-                            Label {
-                                Layout.leftMargin: 6
-                                Layout.bottomMargin: 4
-                                text: Qt.formatDate(dashboard.now, "MMMM yyyy")
-                                font.pixelSize: 14
-                                font.weight: 600
-                            }
-
-                            DayOfWeekRow {
-                                Layout.fillWidth: true
-
-                                delegate: Label {
-                                    required property string shortName
-
-                                    text: shortName
-                                    color: dashboard.tertiaryColor
-                                    font.pixelSize: 11
-                                    horizontalAlignment: Text.AlignHCenter
-                                }
-                            }
-
-                            MonthGrid {
-                                id: grid
-
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                month: dashboard.now.getMonth()
-                                year: dashboard.now.getFullYear()
-
-                                delegate: Label {
-                                    id: day
-
-                                    required property var model
-                                    readonly property bool today: model.today
-
-                                    text: model.day
-                                    color: today ? dashboard.textOnAccentColor
-                                        : model.month === grid.month ? dashboard.textColor : dashboard.tertiaryColor
-                                    font.weight: today ? 700 : 400
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-
-                                    Rectangle {
-                                        anchors.centerIn: parent
-                                        width: 26
-                                        height: 26
-                                        radius: 13
-                                        color: dashboard.accentColor
-                                        visible: day.today
-                                        z: -1
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // CPU, memory and GPU
-                    Card {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: dashboard.sideColumn
-                        implicitWidth: meters.implicitWidth + 40
-
-                        RowLayout {
-                            id: meters
-
-                            anchors.fill: parent
-                            anchors.margins: 20
-                            spacing: 18
-
-                            Meter {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                name: "CPU"
-                                value: monitors.item?.cpu.data.percent.total ?? 0
-                            }
-
-                            Meter {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                name: "RAM"
-                                value: monitors.item?.memory.data.virtual?.percent ?? 0
-                            }
-
-                            Meter {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                name: "GPU"
-                                value: monitors.item?.gpu.data.utilization ?? 0
-                            }
-                        }
-                    }
-                }
-
-                // What's playing: the cover in a ring that fills as the track plays, the track and the controls
-                Card {
-                    Layout.fillHeight: true
-                    implicitWidth: 210
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 18
-                        spacing: 6
-
-                        Item {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.bottomMargin: 8
-                            implicitWidth: 132
-                            implicitHeight: 132
-
-                            Shape {
-                                anchors.fill: parent
-                                preferredRendererType: Shape.CurveRenderer
-
-                                ShapePath {
-                                    fillColor: "transparent"
-                                    strokeColor: dashboard.trackColor
-                                    strokeWidth: 4
-                                    capStyle: ShapePath.RoundCap
-
-                                    PathAngleArc {
-                                        centerX: 66
-                                        centerY: 66
-                                        radiusX: 64
-                                        radiusY: 64
-                                        startAngle: -90
-                                        sweepAngle: 360
-                                    }
-                                }
-
-                                ShapePath {
-                                    fillColor: "transparent"
-                                    strokeColor: dashboard.accentColor
-                                    strokeWidth: 4
-                                    capStyle: ShapePath.RoundCap
-
-                                    PathAngleArc {
-                                        centerX: 66
-                                        centerY: 66
-                                        radiusX: 64
-                                        radiusY: 64
-                                        startAngle: -90
-                                        sweepAngle: player.duration > 0 ? 360 * Math.min(1, player.position / player.duration) : 0
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: 112
-                                height: 112
-                                radius: 56
-                                color: dashboard.trackColor
-                                visible: cover.status !== Image.Ready
-
-                                Label {
-                                    anchors.centerIn: parent
-                                    text: "music_note"
-                                    color: dashboard.tertiaryColor
-                                    font.family: dashboard.iconFont.family
-                                    font.pixelSize: 36
-                                }
-                            }
-
-                            Image {
-                                id: cover
-
-                                anchors.centerIn: parent
-                                width: 112
-                                height: 112
-                                visible: false
-                                source: dashboard.coverBlank ? "" : player.thumbnail
-                                cache: false
-                                onStatusChanged: dashboard.coverFailed(status)
-                                sourceSize: Qt.size(224, 224)
-                                fillMode: Image.PreserveAspectCrop
-                            }
-
-                            Rectangle {
-                                id: coverMask
-
-                                anchors.fill: cover
-                                radius: width / 2
-                                visible: false
-                                layer.enabled: true
-                            }
-
-                            MultiEffect {
-                                anchors.fill: cover
-                                source: cover
-                                visible: cover.status === Image.Ready
-                                maskEnabled: true
-                                maskSource: coverMask
-                            }
-                        }
-
-                        Label {
-                            Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            text: player.available ? player.title : qsTr("Nothing playing")
-                            font.pixelSize: 13
-                            font.weight: 600
-                        }
-
-                        Label {
-                            Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            visible: player.available && player.albumTitle !== ""
-                            text: player.albumTitle
-                            color: dashboard.secondaryColor
-                        }
-
-                        Label {
-                            Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            visible: player.available
-                            text: player.artist
-                            color: dashboard.accentColor
-                        }
-
-                        Label {
-                            Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            visible: player.available && player.duration > 0
-                            text: `${dashboard.timeText(player.position)} / ${dashboard.timeText(player.duration)}`
-                            color: dashboard.tertiaryColor
-                            font.pixelSize: 11
-                        }
-
-                        Item {
-                            Layout.fillHeight: true
-                        }
-
-                        RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
-                            spacing: 14
-                            visible: player.available
-
-                            Control {
-                                text: "skip_previous"
-                                enabled: player.canPrevious
-                                onClicked: player.previous()
-                            }
-
-                            Control {
-                                text: player.playing ? "pause" : "play_arrow"
-                                enabled: player.canPlayPause
-                                color: dashboard.accentColor
-                                font.pixelSize: 24
-                                onClicked: player.playPause()
-                            }
-
-                            Control {
-                                text: "skip_next"
-                                enabled: player.canNext
-                                onClicked: player.next()
-                            }
-                        }
-                    }
-                }
-            }
-
-                    // Media: the cover, the track, a bar to seek and the controls
-                    RowLayout {
-                        spacing: 24
-
-                        // A round cover with the music's bands rising around it
-                        ColumnLayout {
-                            Layout.alignment: Qt.AlignVCenter
-                            spacing: 4
-
-                            // A round cover with the music's bands rising around it
-                            Item {
-                                id: coverArea
-
-                                readonly property real coverSize: 176
-                                readonly property real reach: 36
-                                readonly property int bands: 64
-
-                                implicitWidth: coverSize + 2 * (reach + 6)
-                                implicitHeight: implicitWidth
-
-                                AudioLevels {
-                                    id: visualizer
-
-                                    bands: coverArea.bands
-                                    running: panel.visible && dashboard.currentTab === 1
-                                }
-
-                                Repeater {
-                                    model: coverArea.bands
-
-                                    delegate: Rectangle {
-                                        id: band
-
-                                        required property int index
-                                        readonly property real center: coverArea.width / 2
-
-                                        width: 4
-                                        height: 4 + (visualizer.levels[index] ?? 0) * coverArea.reach
-                                        radius: 2
-                                        color: dashboard.accentColor
-                                        opacity: 0.75
-                                        x: center - width / 2
-                                        y: center - coverArea.coverSize / 2 - 6 - height
-                                        transform: Rotation {
-                                            origin.x: band.width / 2
-                                            origin.y: band.center - band.y
-                                            angle: band.index * 360 / coverArea.bands
-                                        }
-                                    }
-                                }
-
-                                Item {
-                                    anchors.centerIn: parent
-                                    width: coverArea.coverSize
-                                    height: coverArea.coverSize
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: width / 2
-                                    color: dashboard.cardColor
-                                    visible: bigCover.status !== Image.Ready
-
-                                    Label {
-                                        anchors.centerIn: parent
-                                        text: "music_note"
-                                        color: dashboard.tertiaryColor
-                                        font.family: dashboard.iconFont.family
-                                        font.pixelSize: 56
-                                    }
-                                }
-
-                                Image {
-                                    id: bigCover
-
-                                    anchors.fill: parent
-                                    visible: false
-                                    source: dashboard.coverBlank ? "" : player.thumbnail
-                                    cache: false
-                                    onStatusChanged: dashboard.coverFailed(status)
-                                    sourceSize: Qt.size(440, 440)
-                                    fillMode: Image.PreserveAspectCrop
-                                }
-
-                                Rectangle {
-                                    id: bigCoverMask
-
-                                    anchors.fill: parent
-                                    radius: width / 2
-                                    visible: false
-                                    layer.enabled: true
-                                }
-
-                                MultiEffect {
-                                    anchors.fill: parent
-                                    source: bigCover
-                                    visible: bigCover.status === Image.Ready
-                                    maskEnabled: true
-                                    maskSource: bigCoverMask
-                                }
-                                }
-                            }
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 300
-                            Layout.fillHeight: true
-                            Layout.rightMargin: 8
-                            spacing: 4
-
-                            Item {
-                                Layout.fillHeight: true
-                            }
-
-                            // Where the sound comes from, and the pin that keeps the small player under the top bar
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Layout.bottomMargin: 10
-                                visible: player.available
-                                spacing: 8
-
-                                Rectangle {
-                                    implicitWidth: sourceRow.implicitWidth + 20
-                                    implicitHeight: 28
-                                    radius: height / 2
-                                    color: dashboard.cardColor
-
-                                    Row {
-                                        id: sourceRow
-
-                                        anchors.centerIn: parent
-                                        spacing: 6
-
-                                        Image {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            visible: dashboard.sourceIcon !== ""
-                                            width: 16
-                                            height: 16
-                                            sourceSize: Qt.size(32, 32)
-                                            source: dashboard.sourceIcon
-                                        }
-                                        Label {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            visible: dashboard.sourceIcon === ""
-                                            text: "music_note"
-                                            color: dashboard.secondaryColor
-                                            font.family: dashboard.iconFont.family
-                                            font.pixelSize: 16
-                                        }
-                                        Label {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: player.appName || player.process.replace(/\.exe$/i, "")
-                                            color: dashboard.secondaryColor
-                                            font.pixelSize: 12
-                                        }
-                                    }
-                                }
-
-                                Item {
-                                    Layout.fillWidth: true
-                                }
-
-                                Rectangle {
-                                    implicitWidth: pinRow.implicitWidth + 20
-                                    implicitHeight: 28
-                                    radius: height / 2
-                                    color: dashboard.mediaPinned ? dashboard.accentColor
-                                        : pinHover.hovered ? dashboard.trackColor : dashboard.cardColor
-
-                                    Row {
-                                        id: pinRow
-
-                                        anchors.centerIn: parent
-                                        spacing: 4
-
-                                        Label {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: "push_pin"
-                                            color: dashboard.mediaPinned ? dashboard.textOnAccentColor : dashboard.secondaryColor
-                                            font.family: dashboard.iconFont.family
-                                            font.pixelSize: 15
-                                        }
-                                        Label {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: dashboard.mediaPinned ? qsTr("Pinned") : qsTr("Pin")
-                                            color: dashboard.mediaPinned ? dashboard.textOnAccentColor : dashboard.secondaryColor
-                                            font.pixelSize: 12
-                                            font.weight: 600
-                                        }
-                                    }
-
-                                    HoverHandler {
-                                        id: pinHover
-                                        cursorShape: Qt.PointingHandCursor
-                                    }
-                                    TapHandler {
-                                        onTapped: dashboard.togglePin()
-                                    }
-                                }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: player.available ? player.title : qsTr("Nothing playing")
-                                color: dashboard.textColor
-                                font.family: dashboard.font.family
-                                font.pixelSize: 24
-                                font.weight: 700
-                                textFormat: Text.PlainText
-                                wrapMode: Text.WordWrap
-                                maximumLineCount: 2
-                                elide: Text.ElideRight
-                            }
-
-                            Label {
-                                Layout.fillWidth: true
-                                Layout.topMargin: 2
-                                visible: player.available
-                                text: player.artist
-                                color: dashboard.accentColor
-                                font.pixelSize: 14
-                                font.weight: 600
-                            }
-
-                            Label {
-                                Layout.fillWidth: true
-                                visible: player.available && player.albumTitle !== ""
-                                text: player.albumTitle
-                                color: dashboard.secondaryColor
-                                font.pixelSize: 12
-                            }
-
-                            // Shows where a drag would seek to until the button is released
-                            Item {
-                                id: seekBar
-
-                                readonly property real fraction: seekArea.pressed ? seekArea.fraction
-                                    : player.duration > 0 ? Math.min(1, player.position / player.duration) : 0
-
-                                Layout.fillWidth: true
-                                Layout.topMargin: 16
-                                implicitHeight: 16
-                                enabled: player.available && player.canSeek && player.duration > 0
-
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width
-                                    height: 4
-                                    radius: 2
-                                    color: dashboard.trackColor
-
-                                    Rectangle {
-                                        width: parent.width * seekBar.fraction
-                                        height: parent.height
-                                        radius: 2
-                                        color: dashboard.accentColor
-                                    }
-                                }
-
-                                Rectangle {
-                                    visible: seekBar.enabled
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    x: (parent.width - width) * seekBar.fraction
-                                    width: 12
-                                    height: 12
-                                    radius: 6
-                                    color: dashboard.accentColor
-                                }
-
-                                MouseArea {
-                                    id: seekArea
-
-                                    property real fraction: 0
-
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onPressed: mouse => fraction = Math.max(0, Math.min(1, mouse.x / width))
-                                    onPositionChanged: mouse => fraction = Math.max(0, Math.min(1, mouse.x / width))
-                                    onReleased: player.seek(fraction * player.duration)
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-
-                                Label {
-                                    text: dashboard.timeText(seekBar.fraction * player.duration)
-                                    color: dashboard.tertiaryColor
-                                    font.pixelSize: 11
-                                }
-
-                                Item {
-                                    Layout.fillWidth: true
-                                }
-
-                                Label {
-                                    text: dashboard.timeText(player.duration)
-                                    color: dashboard.tertiaryColor
-                                    font.pixelSize: 11
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.alignment: Qt.AlignHCenter
-                                Layout.topMargin: 6
-                                spacing: 18
-                                enabled: player.available
-
-                                Control {
-                                    text: "shuffle"
-                                    enabled: player.canShuffle
-                                    color: player.shuffle ? dashboard.accentColor : enabled ? dashboard.secondaryColor
-                                        : dashboard.tertiaryColor
-                                    font.pixelSize: 15
-                                    onClicked: player.toggleShuffle()
-                                }
-
-                                Control {
-                                    text: "skip_previous"
-                                    enabled: player.canPrevious
-                                    onClicked: player.previous()
-                                }
-
-                                Rectangle {
-                                    implicitWidth: 48
-                                    implicitHeight: 48
-                                    radius: 24
-                                    color: dashboard.accentColor
-                                    opacity: player.canPlayPause ? 1 : 0.5
-
-                                    Control {
-                                        anchors.centerIn: parent
-                                        text: player.playing ? "pause" : "play_arrow"
-                                        enabled: player.canPlayPause
-                                        color: dashboard.textOnAccentColor
-                                        font.pixelSize: 20
-                                        onClicked: player.playPause()
-                                    }
-                                }
-
-                                Control {
-                                    text: "skip_next"
-                                    enabled: player.canNext
-                                    onClicked: player.next()
-                                }
-
-                                Control {
-                                    text: player.repeat === "track" ? "repeat_one" : "repeat"
-                                    enabled: player.canRepeat
-                                    color: player.repeat !== "none" ? dashboard.accentColor : enabled
-                                        ? dashboard.secondaryColor : dashboard.tertiaryColor
-                                    font.pixelSize: 15
-                                    onClicked: player.cycleRepeat()
-                                }
-                            }
-
-                            Item {
-                                Layout.fillHeight: true
-                            }
-                        }
-
-                        // The lyrics, from lrclib.net. Synced ones scroll to the line being sung, which grows, glows with
-                        // the music's bass and fills letter by letter; the others shrink, fade and blur with distance.
-                        // Click a synced line to jump to it
-                        Card {
-                            id: lyricsCard
-
-                            // The bass, 0 to 1, from the cover's visualizer
-                            readonly property real beat: {
-                                const levels = visualizer.levels
-                                const count = Math.min(6, levels.length)
-                                let sum = 0
-                                for (let i = 0; i < count; i++)
-                                    sum += levels[i]
-                                return count > 0 ? sum / count : 0
-                            }
-
-                            function scrollToCurrent() {
-                                const item = lyricRepeater.itemAt(dashboard.lyricIndex)
-                                scroll.to = item ? Math.max(-lyricFlick.topMargin, Math.min(
-                                    lyricFlick.contentHeight - lyricFlick.height + lyricFlick.bottomMargin,
-                                    item.y + item.height / 2 - lyricFlick.height / 2)) : -lyricFlick.topMargin
-                                scroll.restart()
-                            }
-
-                            Layout.fillHeight: true
-                            implicitWidth: 300
-                            implicitHeight: 300
-                            clip: true
-
-                            Connections {
-                                target: dashboard
-
-                                function onLyricIndexChanged() {
-                                    lyricsCard.scrollToCurrent()
-                                }
-
-                                function onLyricsChanged() {
-                                    scroll.stop()
-                                    lyricFlick.contentY = -lyricFlick.topMargin
-                                }
-                            }
-
-                            Flickable {
-                                id: lyricFlick
-
-                                anchors.fill: parent
-                                anchors.margins: 12
-                                contentWidth: width
-                                contentHeight: lyricColumn.height
-                                // Room above the first line and below the last, so either can sit in the middle
-                                topMargin: height / 2
-                                bottomMargin: height / 2
-                                boundsBehavior: Flickable.StopAtBounds
-                                clip: true
-
-                                NumberAnimation {
-                                    id: scroll
-
-                                    target: lyricFlick
-                                    property: "contentY"
-                                    duration: 650
-                                    easing.type: Easing.BezierSpline
-                                    easing.bezierCurve: dashboard.spatialCurve
-                                }
-
-                                Column {
-                                    id: lyricColumn
-
-                                    width: lyricFlick.width
-                                    spacing: 14
-
-                                    Repeater {
-                                        id: lyricRepeater
-
-                                        model: dashboard.lyrics
-
-                                        delegate: Text {
-                                            id: line
-
-                                            required property var modelData
-                                            required property int index
-                                            readonly property bool synced: modelData.time >= 0
-                                            readonly property bool current: index === dashboard.lyricIndex
-                                            readonly property int distance: synced && dashboard.lyricIndex >= 0
-                                                ? Math.abs(index - dashboard.lyricIndex) : 0
-
-                                            // Narrower than the column, so the grown current line still fits
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            width: lyricColumn.width / 1.15
-                                            text: current ? dashboard.karaoke(modelData.text || "♪",
-                                                    dashboard.sungChars(index, dashboard.lyricTime), dashboard.accentColor,
-                                                    Qt.alpha(dashboard.textColor, 0.3))
-                                                : dashboard.escapeHtml(modelData.text || "♪")
-                                            textFormat: Text.RichText
-                                            wrapMode: Text.Wrap
-                                            horizontalAlignment: Text.AlignHCenter
-                                            color: synced && index < dashboard.lyricIndex ? dashboard.tertiaryColor
-                                                : dashboard.secondaryColor
-                                            font.family: dashboard.font.family
-                                            font.pixelSize: 16
-                                            font.weight: current ? 700 : 500
-                                            transformOrigin: Item.Center
-                                            // The current line stands out: bigger and fully lit; the others step back
-                                            scale: current ? 1.15 : distance === 0 ? 1 : 0.9
-                                            opacity: current || distance === 0 ? 1 : Math.max(0.15, 0.6 - (distance - 1) * 0.15)
-
-                                            Behavior on scale {
-                                                NumberAnimation {
-                                                    duration: 500
-                                                    easing.type: Easing.BezierSpline
-                                                    easing.bezierCurve: dashboard.spatialCurve
-                                                }
-                                            }
-                                            Behavior on opacity {
-                                                NumberAnimation { duration: 400; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
-                                            }
-
-                                            // Blur for the lines around, a glow for the current one; far lines are faint
-                                            // enough without either
-                                            layer.enabled: synced && distance <= 3
-                                            layer.effect: MultiEffect {
-                                                blurEnabled: !line.current
-                                                blur: Math.min(1, line.distance * 0.3)
-                                                blurMax: 12
-                                                shadowEnabled: line.current
-                                                shadowColor: dashboard.accentColor
-                                                shadowHorizontalOffset: 0
-                                                shadowVerticalOffset: 0
-                                                shadowBlur: 0.6
-                                                shadowOpacity: 0.2 + 0.5 * lyricsCard.beat
-                                            }
-
-                                            TapHandler {
-                                                enabled: line.synced && player.canSeek
-                                                onTapped: player.seek(line.modelData.time)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Label {
-                                anchors.centerIn: parent
-                                visible: dashboard.lyrics.length === 0
-                                text: dashboard.lyricsState === "loading" ? qsTr("Looking for lyrics…")
-                                    : player.available ? qsTr("No lyrics found") : qsTr("Nothing playing")
-                                color: dashboard.tertiaryColor
-                            }
-                        }
-                    }
-
-                    // Performance: CPU, GPU and memory as rings with their last minute, and the network below
-                    ColumnLayout {
-                        spacing: dashboard.spacing
-
-                    RowLayout {
-                        spacing: dashboard.spacing
-
-                        Gauge {
-                            readonly property var reading: monitors.item?.cpu.data
-
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            title: "CPU"
-                            history: dashboard.cpuHistory
-                            value: reading?.percent.total ?? 0
-                            details: [
-                                `${((reading?.freq.current ?? 0) / 1000).toFixed(2)} GHz`,
-                                dashboard.cpuTemp,
-                                qsTr("%1 cores · %2 threads").arg(reading?.cores.physical ?? 0).arg(reading?.cores.total ?? 0)
-                            ].filter(line => line !== "")
-                        }
-
-                        Gauge {
-                            readonly property var reading: monitors.item?.gpu.data
-
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            title: "GPU"
-                            history: dashboard.gpuHistory
-                            value: reading?.utilization ?? 0
-                            details: [
-                                reading?.name ?? "",
-                                `${reading?.temp ?? 0} °C`,
-                                `${dashboard.gigabytes(reading?.mem_used ?? 0)} / ${dashboard.gigabytes(reading?.mem_total ?? 0)} GB`
-                            ]
-                        }
-
-                        Gauge {
-                            readonly property var reading: monitors.item?.memory.data
-
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            title: "RAM"
-                            history: dashboard.memoryHistory
-                            value: reading?.virtual?.percent ?? 0
-                            details: [
-                                `${dashboard.gigabytes(reading?.virtual?.used ?? 0)} / ${dashboard.gigabytes(reading?.virtual?.total ?? 0)} GB`,
-                                qsTr("Swap %1 / %2 GB").arg(dashboard.gigabytes(reading?.swap?.used ?? 0))
-                                    .arg(dashboard.gigabytes(reading?.swap?.total ?? 0))
-                            ]
-                        }
-                    }
-
-                        Card {
-                            id: networkCard
-
-                            readonly property var reading: monitors.item?.network.data
-
-                            Layout.fillWidth: true
-                            implicitHeight: networkRow.implicitHeight + 28
-
-                            RowLayout {
-                                id: networkRow
-
-                                anchors.fill: parent
-                                anchors.margins: 14
-                                spacing: 16
-
-                                Repeater {
-                                    model: [
-                                        { glyph: "download", name: qsTr("Download"), history: dashboard.downloadHistory,
-                                            rate: networkCard.reading?.downloadRate ?? 0, total: networkCard.reading?.sessionDownloaded ?? 0 },
-                                        { glyph: "upload", name: qsTr("Upload"), history: dashboard.uploadHistory,
-                                            rate: networkCard.reading?.uploadRate ?? 0, total: networkCard.reading?.sessionUploaded ?? 0 }
-                                    ]
-
-                                    delegate: RowLayout {
-                                        id: flow
-
-                                        required property var modelData
-
-                                        Layout.fillWidth: true
-                                        spacing: 10
-
-                                        Text {
-                                            Layout.alignment: Qt.AlignVCenter
-                                            text: flow.modelData.glyph
-                                            color: dashboard.accentColor
-                                            font.family: dashboard.iconFont.family
-                                            font.pixelSize: 20
-                                        }
-
-                                        ColumnLayout {
-                                            spacing: 0
-
-                                            Label {
-                                                text: dashboard.speed(flow.modelData.rate)
-                                                font.pixelSize: 14
-                                                font.weight: 600
-                                            }
-
-                                            Label {
-                                                text: qsTr("%1 · %2 this session").arg(flow.modelData.name)
-                                                    .arg(dashboard.speed(flow.modelData.total).replace("/s", ""))
-                                                color: dashboard.tertiaryColor
-                                                font.pixelSize: 11
-                                            }
-                                        }
-
-                                        HistoryGraph {
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: 40
-                                            visible: flow.modelData.history.length > 1
-                                            values: flow.modelData.history
-                                            maximum: Math.max(1024, ...flow.modelData.history)
-                                            lineColor: dashboard.accentColor
-                                            gridColor: dashboard.theme.colors.divider
-                                            grid: false
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Weather: now with its details, the next hours as a curve, and the next days with their range
-                    ColumnLayout {
-                        id: weatherTab
-
-                        // Every other hour, so the 8 columns have room
-                        readonly property var hours: forecast.upcoming.filter((hour, index) => index % 2 === 0).slice(0, 8)
-                        readonly property var temps: hours.map(hour => hour.temperature ?? 0)
-                        readonly property real coolest: temps.length ? Math.min(...temps) : 0
-                        readonly property real warmest: temps.length ? Math.max(...temps) : 0
-                        readonly property real weekLow: forecast.days.length ? Math.min(...forecast.days.map(day => day.low ?? 0)) : 0
-                        readonly property real weekHigh: forecast.days.length ? Math.max(...forecast.days.map(day => day.high ?? 0)) : 1
-
-                        spacing: dashboard.spacing
-
-                        RowLayout {
-                            spacing: dashboard.spacing
-
-                            // Now
-                            Card {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.preferredWidth: 420
-                                implicitHeight: nowRow.implicitHeight + 36
-
-                                RowLayout {
-                                    id: nowRow
-
-                                    anchors.fill: parent
-                                    anchors.margins: 18
-                                    spacing: 18
-
-                                    Image {
-                                        Layout.alignment: Qt.AlignVCenter
-                                        Layout.preferredWidth: 96
-                                        Layout.preferredHeight: 96
-                                        source: dashboard.picture(forecast.condition)
-                                        sourceSize: Qt.size(96, 96)
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignVCenter
-                                        spacing: 2
-
-                                        RowLayout {
-                                            spacing: 4
-
-                                            Text {
-                                                text: "location_on"
-                                                color: dashboard.tertiaryColor
-                                                font.family: dashboard.iconFont.family
-                                                font.pixelSize: 14
-                                            }
-
-                                            Label {
-                                                Layout.fillWidth: true
-                                                text: forecast.values?.location ?? ""
-                                                color: dashboard.secondaryColor
-                                            }
-                                        }
-
-                                        Label {
-                                            text: forecast.ready ? forecast.values.temp : "--"
-                                            font.pixelSize: 52
-                                            font.weight: 700
-                                        }
-
-                                        Label {
-                                            Layout.fillWidth: true
-                                            text: forecast.values?.condition_text ?? ""
-                                            font.pixelSize: 15
-                                            font.weight: 600
-                                        }
-
-                                        Label {
-                                            Layout.fillWidth: true
-                                            visible: forecast.ready
-                                            text: qsTr("Feels like %1 · %2 / %3").arg(forecast.values?.feelslike ?? "")
-                                                .arg(forecast.values?.max_temp ?? "").arg(forecast.values?.min_temp ?? "")
-                                            color: dashboard.tertiaryColor
-                                        }
-                                    }
-                                }
-                            }
-
-                            // The details, each with its icon
-                            Card {
-                                Layout.fillHeight: true
-                                Layout.preferredWidth: 320
-                                implicitHeight: details.implicitHeight + 36
-
-                                GridLayout {
-                                    id: details
-
-                                    anchors.fill: parent
-                                    anchors.margins: 18
-                                    columns: 2
-                                    rowSpacing: 12
-                                    columnSpacing: 12
-
-                                    Repeater {
-                                        model: forecast.ready ? [
-                                            { glyph: "humidity_percentage", name: qsTr("Humidity"), value: forecast.values.humidity },
-                                            { glyph: "air", name: qsTr("Wind"), value: forecast.values.wind },
-                                            { glyph: "umbrella", name: qsTr("Rain"), value: forecast.values.rain_chance },
-                                            { glyph: "wb_sunny", name: qsTr("UV"), value: forecast.values.uv },
-                                            { glyph: "wb_twilight", name: qsTr("Sunrise"), value: forecast.values.sunrise },
-                                            { glyph: "bedtime", name: qsTr("Sunset"), value: forecast.values.sunset }
-                                        ] : []
-
-                                        delegate: RowLayout {
-                                            id: detail
-
-                                            required property var modelData
-
-                                            Layout.fillWidth: true
-                                            spacing: 10
-
-                                            Rectangle {
-                                                implicitWidth: 34
-                                                implicitHeight: 34
-                                                radius: 17
-                                                color: Qt.alpha(dashboard.accentColor, 0.15)
-
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    text: detail.modelData.glyph
-                                                    color: dashboard.accentColor
-                                                    font.family: dashboard.iconFont.family
-                                                    font.pixelSize: 18
-                                                }
-                                            }
-
-                                            ColumnLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 0
-
-                                                Label {
-                                                    Layout.fillWidth: true
-                                                    text: detail.modelData.value ?? "--"
-                                                    font.pixelSize: 13
-                                                    font.weight: 600
-                                                }
-
-                                                Label {
-                                                    text: detail.modelData.name
-                                                    color: dashboard.tertiaryColor
-                                                    font.pixelSize: 11
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // The next 16 hours, every other one: a curve of the temperature over each hour's time, picture and value
-                        Card {
-                            Layout.fillWidth: true
-                            implicitHeight: hourColumn.implicitHeight + 32
-
-                            ColumnLayout {
-                                id: hourColumn
-
-                                anchors.fill: parent
-                                anchors.margins: 16
-                                spacing: 6
-
-                                Label {
-                                    text: qsTr("Next hours")
-                                    font.pixelSize: 13
-                                    font.weight: 600
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 0
-
-                                    Repeater {
-                                        model: weatherTab.hours
-
-                                        delegate: ColumnLayout {
-                                            id: hour
-
-                                            required property var modelData
-                                            required property int index
-
-                                            Layout.fillWidth: true
-                                            Layout.preferredWidth: 1
-                                            spacing: 2
-
-                                            Label {
-                                                Layout.alignment: Qt.AlignHCenter
-                                                text: hour.modelData.temperatureText
-                                                font.weight: 600
-                                            }
-
-                                            Image {
-                                                Layout.alignment: Qt.AlignHCenter
-                                                Layout.preferredWidth: 28
-                                                Layout.preferredHeight: 28
-                                                source: dashboard.picture(hour.modelData.condition)
-                                                sourceSize: Qt.size(28, 28)
-                                            }
-
-                                            // Filling lets the column, and so the row, stretch across the card
-                                            Label {
-                                                Layout.fillWidth: true
-                                                horizontalAlignment: Text.AlignHCenter
-                                                text: hour.index === 0 ? qsTr("Now") : hour.modelData.timeText
-                                                color: dashboard.tertiaryColor
-                                                font.pixelSize: 11
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // The curve runs through the middle of each hour's column
-                                HistoryGraph {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 46
-                                    values: weatherTab.temps.map(temp => temp - weatherTab.coolest + 1)
-                                    maximum: weatherTab.warmest - weatherTab.coolest + 2
-                                    lineColor: dashboard.accentColor
-                                    grid: false
-                                    transform: [
-                                        Scale {
-                                            xScale: weatherTab.hours.length > 1 ? (weatherTab.hours.length - 1) / weatherTab.hours.length : 1
-                                        },
-                                        Translate {
-                                            x: weatherTab.hours.length ? parent.width / weatherTab.hours.length / 2 : 0
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-
-                        // The next days, each with its range within the week's coolest and warmest
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: dashboard.spacing
-
-                            Repeater {
-                                model: forecast.days
-
-                                delegate: Card {
-                                    id: day
-
-                                    required property var modelData
-                                    required property int index
-                                    readonly property real span: Math.max(1, weatherTab.weekHigh - weatherTab.weekLow)
-
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 1
-                                    implicitHeight: dayColumn.implicitHeight + 28
-                                    color: index === 0 ? Qt.alpha(dashboard.accentColor, 0.12) : dashboard.cardColor
-
-                                    ColumnLayout {
-                                        id: dayColumn
-
-                                        anchors.fill: parent
-                                        anchors.margins: 14
-                                        spacing: 6
-
-                                        Label {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: day.index === 0 ? qsTr("Today")
-                                                : Qt.locale().standaloneDayName(day.modelData.weekday, Locale.ShortFormat)
-                                            color: day.index === 0 ? dashboard.accentColor : dashboard.secondaryColor
-                                            font.weight: 600
-                                        }
-
-                                        Image {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            Layout.preferredWidth: 40
-                                            Layout.preferredHeight: 40
-                                            source: dashboard.picture(day.modelData.condition)
-                                            sourceSize: Qt.size(40, 40)
-                                        }
-
-                                        RowLayout {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            spacing: 6
-
-                                            Label {
-                                                text: day.modelData.highText
-                                                font.weight: 700
-                                            }
-
-                                            Label {
-                                                text: day.modelData.lowText
-                                                color: dashboard.tertiaryColor
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            Layout.fillWidth: true
-                                            implicitHeight: 4
-                                            radius: 2
-                                            color: dashboard.trackColor
-
-                                            Rectangle {
-                                                x: parent.width * ((day.modelData.low ?? 0) - weatherTab.weekLow) / day.span
-                                                width: Math.max(4, parent.width * ((day.modelData.high ?? 0) - (day.modelData.low ?? 0)) / day.span)
-                                                height: parent.height
-                                                radius: 2
-                                                color: dashboard.accentColor
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    WeatherPage {
+                        dashboard: pages.host
                     }
                 }
             }

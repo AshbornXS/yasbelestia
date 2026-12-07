@@ -10,8 +10,9 @@ import Yasb.Themes
 import "../../layouts"
 import "../FrameWelcome"
 
-// Caelestia's utilities: quick toggles, a Pomodoro timer and the power mode in a panel that grows out of the lower end of a side bar
-// while the pointer rests there. Wi-Fi hides on PCs without it.
+// Caelestia's utilities: a control centre like Windows' quick settings (tiles and the battery), the power
+// mode and a Pomodoro timer in a panel that grows out of the lower end of a side bar while the
+// pointer rests there. Tiles and sliders a PC can't use, such as Wi-Fi without an adapter, hide.
 Item {
     id: utilities
 
@@ -74,34 +75,16 @@ Item {
         id: dnd
     }
 
-    NotificationCenter {
-        id: center
+    BatteryMonitor {
+        id: battery
     }
 
-    // Tallest the notification list grows before it scrolls, in pixels
-    property int notificationsHeight: 360
-
-    // The notifications by app, newest app first, each app's notifications newest first
-    readonly property var groups: {
-        const byApp = new Map()
-        for (const notification of center.notifications) {
-            const key = notification.appId || notification.appName
-            if (!byApp.has(key))
-                byApp.set(key, { appId: notification.appId, appName: notification.appName || qsTr("Unknown app"),
-                    icon: notification.icon, items: [] })
-            byApp.get(key).items.push(notification)
-        }
-        return [...byApp.values()]
+    WindowsTheme {
+        id: windowsTheme
     }
 
-    function ago(time: real): string {
-        const minutes = Math.floor((Date.now() - time) / 60000)
-        if (minutes < 1)
-            return qsTr("now")
-        if (minutes < 60)
-            return qsTr("%1 min").arg(minutes)
-        const hours = Math.floor(minutes / 60)
-        return hours < 24 ? qsTr("%1 h").arg(hours) : qsTr("%1 d").arg(Math.floor(hours / 24))
+    NetworkConnections {
+        id: network
     }
 
     // The Pomodoro timer reads these from the first widget attached to it
@@ -126,42 +109,6 @@ Item {
         Component.onDestruction: PomodoroTimer.detach(pomodoro)
     }
 
-    // The Material You scheme and mode the wallpaper colours are drawn with, as matugen/apply.ps1 keeps them
-    property string scheme: "scheme-smart"
-    property string mode: "dark"
-    property string themeScript: decodeURIComponent(Qt.resolvedUrl("../../matugen/apply.ps1").toString().replace("file:///", ""))
-    readonly property var schemes: [
-        { id: "scheme-smart", name: qsTr("Smart") },
-        { id: "scheme-tonal-spot", name: qsTr("Tonal") },
-        { id: "scheme-vibrant", name: qsTr("Vibrant") },
-        { id: "scheme-expressive", name: qsTr("Expressive") },
-        { id: "scheme-fidelity", name: qsTr("Fidelity") },
-        { id: "scheme-monochrome", name: qsTr("Mono") }
-    ]
-
-    function applyTheme(newScheme: string, newMode: string) {
-        scheme = newScheme
-        mode = newMode
-        applyThemeProcess.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-            "-File", themeScript, "-Scheme", newScheme, "-Mode", newMode]
-        applyThemeProcess.run()
-    }
-
-    // Reads the saved scheme and mode once
-    Component.onCompleted: {
-        const [savedScheme, savedMode] = FileStore.read(Qt.resolvedUrl("../../matugen/scheme.txt")).trim().split(/\s+/)
-        if (savedScheme && savedMode) {
-            scheme = savedScheme
-            mode = savedMode
-        }
-    }
-
-    Process {
-        id: applyThemeProcess
-
-        onFailed: console.warn("Changing the scheme failed:", error)
-    }
-
     function clock(seconds: int): string {
         return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
     }
@@ -170,6 +117,37 @@ Item {
         id: settings
 
         command: ["explorer.exe", "ms-settings:"]
+    }
+
+    // Updates from Windows Update, winget and Scoop, each source checked on its own interval
+    AvailableUpdates {
+        id: updates
+    }
+
+    // The theme's own updates, from the addons repository through yasbc. The theme is a config addon, so updating it
+    // replaces the config folder: yasbc asks first in its terminal and backs the folder up, and YASB restarts after
+    readonly property string themeId: "ashbornxs.yasbelestia"
+    readonly property bool themeUpdate: themeCheck.output.indexOf(themeId) >= 0
+
+    Process {
+        id: themeCheck
+
+        command: ["yasbc", "addons", "update"]
+        interval: 21600000
+        timeout: 120000
+    }
+
+    // A terminal of its own, which outlives YASB while yasbc stops it to replace the files
+    Process {
+        id: themeUpdater
+
+        command: ["cmd.exe", "/k", "yasbc addons update " + utilities.themeId]
+    }
+
+    // Windows' Snipping Tool, in its capture overlay, as Win+Shift+S
+    Process {
+        id: snip
+        command: ["explorer.exe", "ms-screenclip:"]
     }
 
     // Keeps the PC and screen awake while it runs: a hidden PowerShell holding SetThreadExecutionState
@@ -203,6 +181,98 @@ Item {
         color: utilities.textColor
         font.family: utilities.font.family
         font.pixelSize: utilities.font.pixelSize
+    }
+
+    // An update in the updates card: its source's glyph, its name and versions, a cross to skip this version and a
+    // button to install it
+    component UpdateRow: RowLayout {
+        id: row
+
+        required property string glyph
+        required property string name
+        property string detail
+        property string action: qsTr("Install")
+        property bool skippable: false
+
+        signal install
+        signal skip
+
+        Layout.fillWidth: true
+        spacing: 10
+
+        Text {
+            text: row.glyph
+            color: utilities.secondaryColor
+            font.family: utilities.iconFont.family
+            font.pixelSize: 18
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+
+            Label {
+                Layout.fillWidth: true
+                text: row.name
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: row.detail
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: utilities.secondaryColor
+                font.pixelSize: 10
+            }
+        }
+        Text {
+            visible: row.skippable
+            text: "close"
+            color: skipHover.hovered ? utilities.textColor : utilities.secondaryColor
+            font.family: utilities.iconFont.family
+            font.pixelSize: 16
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Skip %1").arg(row.name)
+            QQC.ToolTip.visible: skipHover.hovered
+            QQC.ToolTip.delay: 500
+            QQC.ToolTip.text: qsTr("Skip this version")
+
+            HoverHandler {
+                id: skipHover
+
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                onTapped: row.skip()
+            }
+        }
+        Rectangle {
+            implicitWidth: actionLabel.implicitWidth + 20
+            implicitHeight: 26
+            radius: 13
+            color: actionHover.hovered ? Qt.lighter(utilities.onColor, 1.1) : utilities.onColor
+            Accessible.role: Accessible.Button
+            Accessible.name: `${row.action} ${row.name}`
+
+            Label {
+                id: actionLabel
+
+                anchors.centerIn: parent
+                text: row.action
+                color: utilities.textOnAccentColor
+                font.pixelSize: 11
+                font.weight: 600
+            }
+            HoverHandler {
+                id: actionHover
+
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                onTapped: row.install()
+            }
+        }
     }
 
     // A round button, filled with the accent while on
@@ -257,26 +327,72 @@ Item {
         }
     }
 
-    // A small round cross
-    component Dismiss: Text {
-        id: dismiss
+    // A tile of the control centre, as in Windows' quick settings: a button filled with the accent while on, and its
+    // name and state under it
+    component Tile: ColumnLayout {
+        id: tile
 
+        required property string glyph
+        required property string name
+        property string status: ""
+        property bool on: false
         signal clicked
 
-        text: "close"
-        color: dismissHover.hovered ? utilities.textColor : utilities.theme.colors.textTertiary
-        font.family: utilities.iconFont.family
-        font.pixelSize: 14
-        padding: 2
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        Layout.alignment: Qt.AlignTop
+        spacing: 4
 
-        HoverHandler {
-            id: dismissHover
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 48
+            radius: 12
+            color: tile.on ? (tileHover.hovered ? Qt.lighter(utilities.onColor, 1.1) : utilities.onColor)
+                : tileHover.hovered ? utilities.theme.colors.controlHover : utilities.offColor
+            scale: tileTap.pressed ? 0.95 : 1
+            Accessible.role: Accessible.CheckBox
+            Accessible.name: tile.name
+            Accessible.checked: tile.on
 
-            cursorShape: Qt.PointingHandCursor
+            Behavior on color {
+                ColorAnimation { duration: 150 }
+            }
+            Behavior on scale {
+                NumberAnimation { duration: 120 }
+            }
+
+            Text {
+                anchors.centerIn: parent
+                text: tile.glyph
+                color: tile.on ? utilities.textOnAccentColor : utilities.textColor
+                font.family: utilities.iconFont.family
+                font.pixelSize: 20
+            }
+            HoverHandler {
+                id: tileHover
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                id: tileTap
+                onTapped: tile.clicked()
+            }
         }
-
-        TapHandler {
-            onTapped: dismiss.clicked()
+        Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            text: tile.name
+            elide: Text.ElideRight
+            font.pixelSize: 11
+        }
+        Label {
+            Layout.fillWidth: true
+            Layout.topMargin: -3
+            horizontalAlignment: Text.AlignHCenter
+            visible: tile.status !== ""
+            text: tile.status
+            elide: Text.ElideRight
+            color: utilities.secondaryColor
+            font.pixelSize: 10
         }
     }
 
@@ -291,267 +407,73 @@ Item {
         ColumnLayout {
             spacing: 10
 
-            // Notifications grouped by app: click one to open it, the cross dismisses it or its app's group
+            // The control centre, as Windows' quick settings
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: notificationColumn.implicitHeight + 28
+                implicitWidth: 360
+                implicitHeight: controlColumn.implicitHeight + 28
                 radius: 18
                 color: utilities.cardColor
 
                 ColumnLayout {
-                    id: notificationColumn
+                    id: controlColumn
 
                     anchors.fill: parent
                     anchors.margins: 14
-                    spacing: 10
+                    spacing: 14
 
-                    RowLayout {
+                    GridLayout {
                         Layout.fillWidth: true
+                        columns: 3
+                        columnSpacing: 10
+                        rowSpacing: 10
 
-                        Label {
-                            Layout.fillWidth: true
-                            text: center.notifications.length > 0
-                                ? qsTr("Notifications · %1").arg(center.notifications.length) : qsTr("Notifications")
-                            font.pixelSize: 13
-                            font.weight: 600
-                        }
-
-                        Label {
-                            visible: center.notifications.length > 0
-                            text: qsTr("Clear all")
-                            color: clearHover.hovered ? utilities.onColor : utilities.secondaryColor
-
-                            HoverHandler {
-                                id: clearHover
-
-                                cursorShape: Qt.PointingHandCursor
-                            }
-
-                            TapHandler {
-                                onTapped: center.clearAll()
-                            }
-                        }
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: !center.allowed || utilities.groups.length === 0
-                        text: !center.allowed ? qsTr("Windows privacy settings block notification access")
-                            : qsTr("All caught up")
-                        color: utilities.secondaryColor
-                        wrapMode: Text.Wrap
-                    }
-
-                    QQC.ScrollView {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(groupList.implicitHeight, utilities.notificationsHeight)
-                        visible: utilities.groups.length > 0
-                        contentWidth: availableWidth
-                        clip: true
-
-                        ColumnLayout {
-                            id: groupList
-
-                            width: parent.width
-                            spacing: 8
-
-                            Repeater {
-                                model: utilities.groups
-
-                                delegate: Rectangle {
-                                    id: group
-
-                                    required property var modelData
-
-                                    Layout.fillWidth: true
-                                    implicitHeight: groupColumn.implicitHeight + 20
-                                    radius: 14
-                                    color: utilities.offColor
-
-                                    ColumnLayout {
-                                        id: groupColumn
-
-                                        anchors.fill: parent
-                                        anchors.margins: 10
-                                        spacing: 4
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 8
-
-                                            Image {
-                                                Layout.preferredWidth: 16
-                                                Layout.preferredHeight: 16
-                                                visible: group.modelData.icon !== ""
-                                                source: group.modelData.icon
-                                                sourceSize: Qt.size(16, 16)
-                                            }
-
-                                            Label {
-                                                Layout.fillWidth: true
-                                                text: group.modelData.appName
-                                                color: utilities.secondaryColor
-                                                font.weight: 600
-                                                elide: Text.ElideRight
-                                            }
-
-                                            Dismiss {
-                                                onClicked: center.clearApp(group.modelData.appId)
-                                            }
-                                        }
-
-                                        Repeater {
-                                            model: group.modelData.items
-
-                                            delegate: Rectangle {
-                                                id: notification
-
-                                                required property var modelData
-
-                                                Layout.fillWidth: true
-                                                implicitHeight: itemRow.implicitHeight + 12
-                                                radius: 10
-                                                color: itemHover.hovered ? utilities.theme.colors.hover : "transparent"
-
-                                                RowLayout {
-                                                    id: itemRow
-
-                                                    anchors.fill: parent
-                                                    anchors.margins: 6
-                                                    spacing: 10
-
-                                                    Image {
-                                                        Layout.preferredWidth: 32
-                                                        Layout.preferredHeight: 32
-                                                        Layout.alignment: Qt.AlignTop
-                                                        visible: notification.modelData.logo !== ""
-                                                        source: notification.modelData.logo
-                                                        sourceSize: Qt.size(64, 64)
-                                                        fillMode: Image.PreserveAspectCrop
-                                                    }
-
-                                                    ColumnLayout {
-                                                        Layout.fillWidth: true
-                                                        spacing: 2
-
-                                                        RowLayout {
-                                                            Layout.fillWidth: true
-
-                                                            Label {
-                                                                Layout.fillWidth: true
-                                                                text: notification.modelData.title
-                                                                textFormat: Text.PlainText
-                                                                font.weight: 600
-                                                                elide: Text.ElideRight
-                                                            }
-
-                                                            Label {
-                                                                text: utilities.ago(notification.modelData.time)
-                                                                color: utilities.theme.colors.textTertiary
-                                                                font.pixelSize: 11
-                                                            }
-
-                                                            Dismiss {
-                                                                onClicked: center.dismiss(notification.modelData.id)
-                                                            }
-                                                        }
-
-                                                        Label {
-                                                            Layout.fillWidth: true
-                                                            visible: text !== ""
-                                                            text: notification.modelData.body
-                                                            textFormat: Text.PlainText
-                                                            color: utilities.secondaryColor
-                                                            wrapMode: Text.Wrap
-                                                            maximumLineCount: 3
-                                                            elide: Text.ElideRight
-                                                        }
-                                                    }
-                                                }
-
-                                                HoverHandler {
-                                                    id: itemHover
-
-                                                    cursorShape: Qt.PointingHandCursor
-                                                }
-
-                                                TapHandler {
-                                                    onTapped: {
-                                                        drawer.close()
-                                                        center.activate(notification.modelData.id)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                implicitWidth: toggles.implicitWidth + 32
-                implicitHeight: toggleColumn.implicitHeight + 28
-                radius: 18
-                color: utilities.cardColor
-
-                ColumnLayout {
-                    id: toggleColumn
-
-                    anchors.centerIn: parent
-                    spacing: 10
-
-                    Label {
-                        text: qsTr("Quick toggles")
-                        font.pixelSize: 13
-                        font.weight: 600
-                    }
-
-                    RowLayout {
-                        id: toggles
-
-                        spacing: 10
-
-                        Toggle {
+                        Tile {
                             visible: wifi.available
-                            glyph: "wifi"
+                            glyph: wifi.enabled ? "wifi" : "wifi_off"
                             name: qsTr("Wi-Fi")
+                            status: !wifi.enabled ? qsTr("Off") : network.primary?.kind === "wifi" ? network.primary.ssid : qsTr("Not connected")
                             on: wifi.enabled
                             onClicked: wifi.setEnabled(!wifi.enabled)
                         }
-
-                        Toggle {
-                            glyph: "bluetooth"
+                        Tile {
+                            glyph: bluetooth.radioOn ? "bluetooth" : "bluetooth_disabled"
                             name: qsTr("Bluetooth")
+                            status: !bluetooth.radioOn ? qsTr("Off")
+                                : (bluetooth.devices.find(device => device.connected)?.name ?? qsTr("On"))
                             on: bluetooth.radioOn
                             onClicked: bluetooth.setRadio(!bluetooth.radioOn)
                         }
-
-                        Toggle {
-                            visible: microphone.available
-                            glyph: microphone.muted ? "mic_off" : "mic"
-                            name: qsTr("Microphone")
-                            on: !microphone.muted
-                            onClicked: microphone.toggleMute()
-                        }
-
-                        Toggle {
+                        Tile {
                             visible: dnd.available
                             glyph: "do_not_disturb_on"
                             name: qsTr("Do not disturb")
                             // FrameToasts keeps Windows on "priority" to hide its banners; "alarms only" silences
                             // the toasts too
                             on: dnd.status === "alarms"
+                            status: on ? qsTr("On") : qsTr("Off")
                             onClicked: dnd.setStatus(on ? "priority" : "alarms")
                         }
-
-                        Toggle {
+                        Tile {
+                            visible: microphone.available
+                            glyph: microphone.muted ? "mic_off" : "mic"
+                            name: qsTr("Microphone")
+                            status: microphone.muted ? qsTr("Muted") : qsTr("On")
+                            on: !microphone.muted
+                            onClicked: microphone.toggleMute()
+                        }
+                        Tile {
+                            glyph: windowsTheme.dark ? "dark_mode" : "light_mode"
+                            name: qsTr("Dark mode")
+                            status: windowsTheme.dark ? qsTr("On") : qsTr("Off")
+                            on: windowsTheme.dark
+                            onClicked: windowsTheme.toggle()
+                        }
+                        Tile {
                             glyph: "screen_record"
                             name: qsTr("Record")
                             on: utilities.recorder === "obs" ? obs.item?.recording?.active ?? false : utilities.recording
+                            status: on ? qsTr("Recording") : utilities.recorder === "obs" ? "OBS" : "NVIDIA"
                             onClicked: {
                                 if (utilities.recorder === "obs") {
                                     obs.item?.toggleRecord()
@@ -561,20 +483,216 @@ Item {
                                 recordKeys.run()
                             }
                         }
-
-                        Toggle {
+                        Tile {
                             glyph: "coffee"
                             name: qsTr("Keep awake")
+                            status: awake.running ? qsTr("On") : qsTr("Off")
                             on: awake.running
                             onClicked: awake.running ? awake.kill() : awake.run()
                         }
-
-                        Toggle {
+                        Tile {
+                            glyph: "screenshot_region"
+                            name: qsTr("Screenshot")
+                            onClicked: {
+                                drawer.close()
+                                snip.start()
+                            }
+                        }
+                        Tile {
                             glyph: "settings"
                             name: qsTr("Settings")
                             onClicked: {
                                 drawer.close()
                                 settings.start()
+                            }
+                        }
+                    }
+
+                    // The battery
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: battery.available
+                        spacing: 6
+
+                        Text {
+                            visible: battery.available
+                            text: battery.data.charging ? "battery_charging_full" : "battery_full"
+                            color: utilities.secondaryColor
+                            font.family: utilities.iconFont.family
+                            font.pixelSize: 16
+                        }
+                        Label {
+                            visible: battery.available
+                            text: battery.data.percent + "%" + (battery.data.timeNatural ? " · " + battery.data.timeNatural : "")
+                            color: utilities.secondaryColor
+                            font.pixelSize: 11
+                        }
+                    }
+                }
+            }
+
+            // Updates: the theme's, and Windows Update's, winget's and Scoop's, each to install or skip
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: updatesColumn.implicitHeight + 28
+                radius: 18
+                color: utilities.cardColor
+
+                ColumnLayout {
+                    id: updatesColumn
+
+                    readonly property int shownMax: 4
+                    readonly property bool busy: updates.checking || themeCheck.running
+                    // Everything waiting, the theme's update and a pending restart included
+                    readonly property int waiting: updates.count + (utilities.themeUpdate ? 1 : 0) + (updates.restartRequired ? 1 : 0)
+                    // Closed by default: the header's count, and its arrow opens the list
+                    property bool open: false
+                    readonly property bool listed: open && waiting > 0
+
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Label {
+                            text: qsTr("Updates")
+                            font.pixelSize: 13
+                            font.weight: 600
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: updatesColumn.busy ? qsTr("Checking…")
+                                : updatesColumn.waiting > 0 ? qsTr("%1 waiting").arg(updatesColumn.waiting)
+                                : updates.checked.getTime() > 0
+                                    ? qsTr("Up to date · %1").arg(Qt.formatTime(updates.checked, Locale.ShortFormat))
+                                    : qsTr("Not checked yet")
+                            color: updatesColumn.waiting > 0 ? utilities.onColor : utilities.secondaryColor
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            visible: updatesColumn.waiting > 0
+                            text: updatesColumn.open ? "expand_less" : "expand_more"
+                            color: openHover.hovered ? utilities.textColor : utilities.secondaryColor
+                            font.family: utilities.iconFont.family
+                            font.pixelSize: 18
+                            Accessible.role: Accessible.Button
+                            Accessible.name: updatesColumn.open ? qsTr("Hide updates") : qsTr("Show updates")
+
+                            HoverHandler {
+                                id: openHover
+
+                                cursorShape: Qt.PointingHandCursor
+                            }
+                            TapHandler {
+                                onTapped: updatesColumn.open = !updatesColumn.open
+                            }
+                        }
+                        Text {
+                            text: "refresh"
+                            color: refreshHover.hovered ? utilities.textColor : utilities.secondaryColor
+                            opacity: updatesColumn.busy ? 0.4 : 1
+                            font.family: utilities.iconFont.family
+                            font.pixelSize: 18
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Check for updates")
+
+                            HoverHandler {
+                                id: refreshHover
+
+                                cursorShape: Qt.PointingHandCursor
+                            }
+                            TapHandler {
+                                enabled: !updatesColumn.busy
+                                onTapped: {
+                                    updates.check("")
+                                    themeCheck.run()
+                                }
+                            }
+                        }
+                    }
+
+                    UpdateRow {
+                        visible: updatesColumn.listed && utilities.themeUpdate
+                        glyph: "palette"
+                        name: "yasbelestia"
+                        detail: qsTr("Replaces the config folder after a backup; YASB restarts")
+                        action: qsTr("Update")
+                        onInstall: themeUpdater.start()
+                    }
+
+                    UpdateRow {
+                        visible: updatesColumn.listed && updates.restartRequired
+                        glyph: "restart_alt"
+                        name: qsTr("Restart to finish installing")
+                        detail: qsTr("Windows Update")
+                        action: qsTr("Open")
+                        onInstall: updates.install("windows", [])
+                    }
+
+                    Repeater {
+                        model: updatesColumn.listed ? updates.updates.slice(0, updatesColumn.shownMax) : []
+
+                        delegate: UpdateRow {
+                            required property var modelData
+
+                            glyph: modelData.source === "windows" ? "window"
+                                : modelData.source === "scoop" ? "inventory_2" : "deployed_code"
+                            name: modelData.name
+                            detail: modelData.source === "windows"
+                                ? [modelData.category, modelData.kb, modelData.downloaded ? qsTr("downloaded") : ""].filter(part => part).join(" · ")
+                                : `${modelData.installedVersion} → ${modelData.availableVersion}`
+                            skippable: true
+                            onInstall: updates.install(modelData.source, [modelData.id])
+                            onSkip: updates.skip(modelData.source, modelData.id)
+                        }
+                    }
+
+                    // The rest, and a button that installs everything, a terminal for each package manager
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: updatesColumn.listed && updates.count > 1
+                        spacing: 8
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: updates.count > updatesColumn.shownMax
+                                ? qsTr("and %1 more").arg(updates.count - updatesColumn.shownMax) : ""
+                            color: utilities.secondaryColor
+                            font.pixelSize: 11
+                        }
+                        Rectangle {
+                            implicitWidth: allLabel.implicitWidth + 20
+                            implicitHeight: 26
+                            radius: 13
+                            color: allHover.hovered ? utilities.theme.colors.controlHover : utilities.offColor
+                            Accessible.role: Accessible.Button
+                            Accessible.name: allLabel.text
+
+                            Label {
+                                id: allLabel
+
+                                anchors.centerIn: parent
+                                text: qsTr("Update all (%1)").arg(updates.count)
+                                font.pixelSize: 11
+                                font.weight: 600
+                            }
+                            HoverHandler {
+                                id: allHover
+
+                                cursorShape: Qt.PointingHandCursor
+                            }
+                            TapHandler {
+                                onTapped: {
+                                    for (const source of updates.sources) {
+                                        if (source.count > 0)
+                                            updates.install(source.id, updates.updates
+                                                .filter(update => update.source === source.id).map(update => update.id))
+                                    }
+                                }
                             }
                         }
                     }
@@ -636,89 +754,6 @@ Item {
 
                                 TapHandler {
                                     onTapped: PowerModes.setMode(mode.modelData.id, "ac")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Colour scheme: which Material You variant is drawn from the wallpaper, and dark or light
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: schemeColumn.implicitHeight + 28
-                radius: 18
-                color: utilities.cardColor
-
-                ColumnLayout {
-                    id: schemeColumn
-
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 10
-
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        Label {
-                            Layout.fillWidth: true
-                            text: qsTr("Colour scheme")
-                            font.pixelSize: 13
-                            font.weight: 600
-                        }
-
-                        Toggle {
-                            implicitWidth: 32
-                            implicitHeight: 32
-                            glyph: utilities.mode === "dark" ? "dark_mode" : "light_mode"
-                            name: utilities.mode === "dark" ? qsTr("Switch to light") : qsTr("Switch to dark")
-                            onClicked: utilities.applyTheme(utilities.scheme, utilities.mode === "dark" ? "light" : "dark")
-                        }
-                    }
-
-                    GridLayout {
-                        Layout.fillWidth: true
-                        columns: 3
-                        rowSpacing: 6
-                        columnSpacing: 6
-
-                        Repeater {
-                            model: utilities.schemes
-
-                            delegate: Rectangle {
-                                id: schemeChip
-
-                                required property var modelData
-                                readonly property bool current: modelData.id === utilities.scheme
-
-                                Layout.fillWidth: true
-                                implicitHeight: 32
-                                radius: 16
-                                color: current ? utilities.onColor : schemeHover.hovered
-                                    ? utilities.theme.colors.controlHover : utilities.offColor
-
-                                Behavior on color {
-                                    ColorAnimation { duration: 150 }
-                                }
-
-                                Label {
-                                    anchors.centerIn: parent
-                                    text: schemeChip.modelData.name
-                                    color: schemeChip.current ? utilities.textOnAccentColor : utilities.textColor
-                                    font.weight: schemeChip.current ? 600 : 400
-                                }
-
-                                HoverHandler {
-                                    id: schemeHover
-
-                                    cursorShape: Qt.PointingHandCursor
-                                }
-
-                                TapHandler {
-                                    onTapped: {
-                                        if (!schemeChip.current)
-                                            utilities.applyTheme(schemeChip.modelData.id, utilities.mode)
-                                    }
                                 }
                             }
                         }

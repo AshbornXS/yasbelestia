@@ -8,8 +8,8 @@ import Yasb.Bar
 import Yasb.Themes
 
 // System tray for the bar: pinned icons sit on the bar, the rest show in the bar's shared panel (Popout.qml, via
-// `property Component popout`). Left/right/middle click go to the app, like the Windows tray. Ctrl+click an
-// icon, on the bar or in the panel, to pin or unpin it. Drag icons to reorder them, or between the bar and the
+// `property Component popout`). Left/right/middle click go to the app, like the Windows tray. The pin on an icon in
+// the panel pins it to the bar; Ctrl+click an icon, on the bar or in the panel, to pin or unpin it. Drag icons to reorder them, or between the bar and the
 // panel to pin or unpin them; YASB keeps the order (drag and drop as in YASB's own Systray widget).
 Item {
     id: root
@@ -45,6 +45,8 @@ Item {
 
         required property var model
         property int padding: 0
+        // In the panel, where a pin shows on the icon under the pointer
+        property bool inPanel: false
 
         implicitWidth: root.settings.iconSize + padding * 2
         implicitHeight: root.settings.iconSize + padding * 2
@@ -64,6 +66,29 @@ Item {
             sourceSize: Qt.size(root.settings.iconSize * 2, root.settings.iconSize * 2)
             fillMode: Image.PreserveAspectFit
             smooth: true
+        }
+
+        // Pins the icon to the bar
+        Rectangle {
+            id: pin
+
+            anchors.top: parent.top
+            anchors.right: parent.right
+            width: 16
+            height: 16
+            radius: 8
+            visible: cell.inPanel && hover.hovered && !root.dragging
+            color: root.theme.colors.accent
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Pin %1 to the bar").arg(cell.model.tip)
+
+            Text {
+                anchors.centerIn: parent
+                text: "keep"
+                color: root.theme.colors.textOnAccent
+                font.family: root.theme.popup.iconFont.family
+                font.pixelSize: 12
+            }
         }
 
         Drag.active: dragHandler.active
@@ -96,7 +121,8 @@ Item {
 
             acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
             onTapped: (point, button) => {
-                if (button === Qt.LeftButton && (tap.point.modifiers & Qt.ControlModifier))
+                const onPin = pin.visible && pin.contains(pin.mapFromItem(cell, tap.point.position))
+                if (button === Qt.LeftButton && (onPin || (tap.point.modifiers & Qt.ControlModifier)))
                     tray.togglePinned(cell.model.iconId)
                 else
                     tray.click(cell.model.iconId, button)
@@ -187,6 +213,7 @@ Item {
 
                     delegate: TrayIcon {
                         padding: root.settings.popoutCellPadding
+                        inPanel: true
                     }
                 }
             }
@@ -197,6 +224,45 @@ Item {
                 color: root.settings.tertiaryColor
                 font.family: root.settings.popupFont.family
                 font.pixelSize: 12
+            }
+
+            // The icon's name under the pointer, or how to pin, on one line that scrolls when it's longer
+            Item {
+                id: tipLine
+
+                Layout.preferredWidth: hiddenGrid.implicitWidth
+                implicitHeight: tip.implicitHeight
+                visible: tray.unpinnedIcons.count > 0
+                clip: true
+
+                Text {
+                    id: tip
+
+                    readonly property real overflow: Math.max(0, implicitWidth - tipLine.width)
+
+                    text: root.hoverTip || qsTr("Pin an icon with its pin or by dragging it to the bar; Ctrl+click it there to unpin")
+                    color: root.settings.tertiaryColor
+                    font.family: root.settings.popupFont.family
+                    font.pixelSize: 10
+                    // Starts over from the left for each new text
+                    onTextChanged: {
+                        x = 0
+                        if (scroll.running)
+                            scroll.restart()
+                    }
+
+                    // There and back, with a pause at each end; speed of about 30 pixels a second
+                    SequentialAnimation on x {
+                        id: scroll
+
+                        running: tip.overflow > 0 && tipLine.visible
+                        loops: Animation.Infinite
+                        PauseAnimation { duration: 1200 }
+                        NumberAnimation { to: -tip.overflow; duration: tip.overflow * 33 }
+                        PauseAnimation { duration: 1200 }
+                        NumberAnimation { to: 0; duration: tip.overflow * 33 }
+                    }
+                }
             }
         }
         }
@@ -213,6 +279,13 @@ Item {
         showBattery: root.settings.showBattery
         showVolume: root.settings.showVolume
         showNetwork: root.settings.showNetwork
+    }
+
+    // Apps add their icons when Explorer asks; ones that added them before YASB (re)started are asked again, once
+    Timer {
+        interval: 5000
+        running: true
+        onTriggered: tray.refresh()
     }
 
     DropArea {

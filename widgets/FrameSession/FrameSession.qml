@@ -7,6 +7,7 @@ import Yasb
 import Yasb.Bar
 import Yasb.Themes
 import "../../layouts"
+import "../FrameWelcome"
 
 // Caelestia's session menu: big square buttons stacked in a panel that grows out of a side bar, opened with a hotkey.
 // Click one, or move with the arrows and press Enter; Escape or the hotkey closes it. It takes no room on the bar.
@@ -17,7 +18,8 @@ Item {
     readonly property Theme theme: bar.theme
 
     // Alt+U belongs to whkd (Nitro Sense)
-    property string hotkey: "alt+shift+u"
+    // Set in the welcome guide's settings
+    property string hotkey: ThemeSettings.sessionHotkey
     property int buttonSize: 72
     // Each button: its glyph, its name and the PowerSession action it runs
     property var buttons: [

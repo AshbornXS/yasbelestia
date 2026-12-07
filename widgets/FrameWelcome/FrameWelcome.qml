@@ -2,18 +2,20 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Shapes
+import Yasb.Common
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
 
 // The welcome guide: on the first start it shows what the theme needs
-// and whether it's installed, picks the colours and the settings (kept by ThemeSettings and config.yaml), shows where
+// and whether it's installed, picks the settings, colours included (kept by ThemeSettings and config.yaml), shows where
 // everything is and offers the extras; after an update it shows what changed since the version last seen. Each page
 // has a picture on the left: a small screen with the frame whose panels grow out of it, and the real panel beside it.
 // The version is the one in manifest.json, the notes are in changelog.json, and what was seen is kept in
-// %LOCALAPPDATA%\YASB\yasbelestia.json. It shows on the main screen only; the bar menu opens it again.
+// %LOCALAPPDATA%\YASB\yasbelestia.json, by ThemeSettings. It shows on the main screen only; the bar menu opens it again.
 Item {
     id: welcome
 
@@ -24,6 +26,8 @@ Item {
     property int panelHeight: 600
     property color panelColor: bar.color
     property color cardColor: theme.colors.card
+    // Fields and buttons on a card
+    property color fieldColor: Qt.alpha(theme.colors.text, 0.07)
     property color textColor: theme.colors.text
     property color secondaryColor: theme.colors.textSecondary
     property color tertiaryColor: theme.colors.textTertiary
@@ -37,7 +41,6 @@ Item {
     readonly property string iconFamily: theme.popup.iconFont.family
 
     readonly property bool primary: Qt.application.screens.length > 0 && Qt.application.screens[0].name === bar.screenName
-    readonly property string stateFile: "%LOCALAPPDATA%/YASB/yasbelestia.json"
     readonly property var manifest: parse(FileStore.read(Qt.resolvedUrl("../../manifest.json")), {})
     readonly property int version: manifest.version ?? 0
     readonly property var changelog: parse(FileStore.read(Qt.resolvedUrl("../../changelog.json")), [])
@@ -51,24 +54,75 @@ Item {
     property int changesSince: 0
     property var checks: ({})
     property bool taskbarAutoHide: false
-    // What yasbelestia.json holds: seenVersion and resume, the page to open after YASB restarted
-    property var saved: ({})
     property string scheme: "scheme-smart"
     property string schemeMode: "dark"
     property string configText: ""
     // The row of "Where things are" the pictures show
     property int keyIndex: 0
 
-    readonly property var pages: ["welcome", "check", "colours", "settings", "keys", "extras"]
-    readonly property var pageNames: [qsTr("Welcome"), qsTr("What it needs"), qsTr("Colours"), qsTr("Settings"),
+    // The section shown on the settings page, from settingsSections
+    property int settingsTab: 0
+    // The settings page's sections, in its sidebar
+    readonly property var settingsSections: [
+        { glyph: "partly_cloudy_day", name: qsTr("Weather & time"), detail: qsTr("Place, units, clock") },
+        { glyph: "grid_view", name: qsTr("Workspaces"), detail: qsTr("Pills, app bar") },
+        { glyph: "wallpaper", name: qsTr("Wallpapers"), detail: qsTr("Where they come from") },
+        { glyph: "palette", name: qsTr("Colours"), detail: qsTr("Scheme, dark or light") },
+        { glyph: "dashboard", name: qsTr("Panels"), detail: qsTr("Launcher, pop-ups, recorder") },
+        { glyph: "computer", name: qsTr("System"), detail: qsTr("Screens, updates, taskbar") },
+        { glyph: "keyboard", name: qsTr("Shortcuts"), detail: qsTr("Launcher, wallpapers, session") }
+    ]
+    // The theme's shortcuts, each a setting in ThemeSettings
+    readonly property var shortcuts: [
+        { key: "launcherHotkey", name: qsTr("Launcher"), detail: qsTr("Opens the launcher, as a click on the bottom edge's middle does.") },
+        { key: "wallpapersHotkey", name: qsTr("Wallpapers"), detail: qsTr("Opens the wallpaper picker on the screen under the pointer.") },
+        { key: "sessionHotkey", name: qsTr("Session menu"), detail: qsTr("Lock, sign out, sleep, restart and shut down.") },
+        { key: "dashboardHotkey", name: qsTr("Dashboard"), detail: qsTr("Opens the dashboard until the shortcut, Escape or a click elsewhere.") }
+    ]
+
+    // A shortcut as YASB reads it, "alt+shift+u", as it shows: Alt+Shift+U
+    function keyText(keys: string): string {
+        return keys === "" ? qsTr("Off") : keys.split("+").map(key => key.length <= 1 ? key.toUpperCase()
+            : key.charAt(0).toUpperCase() + key.slice(1)).join("+")
+    }
+
+    // The name YASB's Hotkey has for a pressed key, or "" for one it can't use
+    function keyName(event: var): string {
+        const key = event.key
+        if (key >= Qt.Key_A && key <= Qt.Key_Z)
+            return String.fromCharCode(97 + key - Qt.Key_A)
+        if (key >= Qt.Key_0 && key <= Qt.Key_9)
+            return String(key - Qt.Key_0)
+        if (key >= Qt.Key_F1 && key <= Qt.Key_F24)
+            return "f" + (key - Qt.Key_F1 + 1)
+        const names = {
+            [Qt.Key_Space]: "space", [Qt.Key_Tab]: "tab", [Qt.Key_Return]: "enter", [Qt.Key_Enter]: "enter",
+            [Qt.Key_Delete]: "delete", [Qt.Key_Insert]: "insert", [Qt.Key_Home]: "home", [Qt.Key_End]: "end",
+            [Qt.Key_PageUp]: "pageup", [Qt.Key_PageDown]: "pagedown", [Qt.Key_Left]: "left", [Qt.Key_Up]: "up",
+            [Qt.Key_Right]: "right", [Qt.Key_Down]: "down", [Qt.Key_Pause]: "pause", [Qt.Key_Print]: "printscreen",
+            [Qt.Key_Semicolon]: "semicolon", [Qt.Key_Equal]: "equal", [Qt.Key_Comma]: "comma", [Qt.Key_Minus]: "minus",
+            [Qt.Key_Period]: "period", [Qt.Key_Slash]: "slash", [Qt.Key_QuoteLeft]: "backquote",
+            [Qt.Key_BracketLeft]: "bracketleft", [Qt.Key_Backslash]: "backslash", [Qt.Key_BracketRight]: "bracketright",
+            [Qt.Key_Apostrophe]: "quote"
+        }
+        return names[key] ?? ""
+    }
+    readonly property var pages: ["welcome", "check", "settings", "keys", "extras"]
+    readonly property var pageNames: [qsTr("Welcome"), qsTr("What it needs"), qsTr("Settings"),
         qsTr("Where things are"), qsTr("Extras")]
     readonly property var notes: changelog.filter(entry => entry.version > changesSince)
+    // Any one of the window managers: komorebi with whkd for its keys, GlazeWM, or LeopardWM, whose workspaces show
+    // through its GlazeWM compatibility
+    readonly property var windowManager: checks.komorebi || !(checks.glazewm || checks.leopardwm)
+        ? { name: "komorebi", detail: qsTr("Tiling and the workspaces; GlazeWM or LeopardWM work too"), ok: checks.komorebi,
+            fix: "winget install LGUG2Z.komorebi" }
+        : checks.glazewm ? { name: "GlazeWM", detail: qsTr("Tiling and the workspaces"), ok: true }
+        : { name: "LeopardWM", detail: qsTr("Tiling; turn on its GlazeWM compatibility for the workspaces"), ok: true }
     readonly property var requirements: [
-        { name: "komorebi", detail: qsTr("Tiling and the workspaces"), ok: checks.komorebi, needed: true,
-          fix: "winget install LGUG2Z.komorebi" },
-        { name: "whkd", detail: qsTr("komorebi's keys"), ok: checks.whkd, needed: true, fix: "winget install LGUG2Z.whkd" },
-        { name: "matugen", detail: qsTr("Colours from the wallpaper"), ok: checks.matugen, needed: true,
-          fix: "cargo install matugen" }
+        windowManager,
+        ...(checks.komorebi ? [{ name: "whkd", detail: qsTr("komorebi's keys"), ok: checks.whkd,
+            fix: "winget install LGUG2Z.whkd" }] : []),
+        { name: "matugen", detail: qsTr("Colours from the wallpaper"), ok: checks.matugen, fix: "cargo install matugen" }
     ]
     readonly property int readyCount: requirements.filter(item => item.ok).length
     readonly property var schemes: [
@@ -87,13 +141,13 @@ Item {
           hotkey: false },
         { key: qsTr("Right edge, middle"), action: qsTr("Volume and brightness"), zone: "right", image: "osd",
           hotkey: false },
-        { key: qsTr("Right edge, bottom"), action: qsTr("Utilities: toggles, notifications, colours, Pomodoro"),
+        { key: qsTr("Right edge, bottom"), action: qsTr("Utilities: toggles, updates, power mode, Pomodoro"),
           zone: "rightBottom", image: "utilities", hotkey: false },
-        { key: "Alt+Space", action: qsTr("Launcher, also a click on the bottom edge's middle"), zone: "bottom",
+        { key: welcome.keyText(ThemeSettings.launcherHotkey), action: qsTr("Launcher, also a click on the bottom edge's middle"), zone: "bottom",
           image: "launcher", hotkey: true },
-        { key: "Alt+B", action: qsTr("Wallpapers, on the screen under the pointer"), zone: "top", image: "wallpapers",
+        { key: welcome.keyText(ThemeSettings.wallpapersHotkey), action: qsTr("Wallpapers, on the screen under the pointer"), zone: "top", image: "wallpapers",
           hotkey: true },
-        { key: "Alt+Shift+U", action: qsTr("Session menu"), zone: "right", image: "session", hotkey: true },
+        { key: welcome.keyText(ThemeSettings.sessionHotkey), action: qsTr("Session menu"), zone: "right", image: "session", hotkey: true },
         { key: qsTr("Right-click a bar"), action: qsTr("Bar menu, with this guide"), zone: "left", image: "menu",
           hotkey: false }
     ]
@@ -116,10 +170,6 @@ Item {
         return decodeURIComponent(url.toString().replace("file:///", ""))
     }
 
-    function saveState(changes: var) {
-        saved = Object.assign({}, saved, changes)
-        FileStore.write(stateFile, JSON.stringify(saved))
-    }
 
     // Changes config.yaml, which YASB reloads at once
     function editConfig(pattern: var, replacement: string) {
@@ -151,7 +201,8 @@ Item {
 
     // Seen once closed, however it's closed, so it doesn't come back until the next version
     function close() {
-        saveState({ seenVersion: version, resume: "" })
+        ThemeSettings.set("seenVersion", version)
+        ThemeSettings.set("resume", "")
         guide.hide()
     }
 
@@ -171,17 +222,17 @@ Item {
     // YASB restarting (config.yaml changed) brings the guide back on the same page
     Component.onDestruction: {
         if (guide.visible)
-            saveState({ resume: mode === "changes" ? "changes" : pages[page] })
+            ThemeSettings.set("resume", mode === "changes" ? "changes" : pages[page])
         guide.hide()
     }
 
     // On the first start and after each update the fonts go in first, then the guide or the notes open
     function start() {
-        const seen = saved.seenVersion ?? 0
-        if (saved.resume) {
-            changesSince = saved.resume === "changes" ? seen : 0
-            open(saved.resume)
-            saveState({ resume: "" })
+        const seen = ThemeSettings.seenVersion
+        if (ThemeSettings.resume) {
+            changesSince = ThemeSettings.resume === "changes" ? seen : 0
+            open(ThemeSettings.resume)
+            ThemeSettings.set("resume", "")
         } else if (seen === 0) {
             open("guide")
         } else if (seen < version) {
@@ -194,7 +245,6 @@ Item {
     Component.onCompleted: {
         const families = Qt.fontFamilies()
         if (primary && !(families.includes("Rubik") && families.includes("Material Symbols Rounded"))) {
-            saved = parse(FileStore.read(stateFile), {})
             Welcome.installingFonts = true
             installFonts.run()
         }
@@ -205,8 +255,7 @@ Item {
         interval: 2500
         running: welcome.primary && !Welcome.installingFonts && !Welcome.fontsInstalled
         onTriggered: {
-            welcome.saved = welcome.parse(FileStore.read(welcome.stateFile), {})
-            if ((welcome.saved.seenVersion ?? 0) < welcome.version)
+            if (ThemeSettings.seenVersion < welcome.version)
                 installFonts.run()
             else
                 welcome.start()
@@ -218,7 +267,6 @@ Item {
         enabled: welcome.primary
 
         function onOpenRequested(page: string) {
-            welcome.saved = welcome.parse(FileStore.read(welcome.stateFile), {})
             welcome.changesSince = 0
             welcome.open(page)
         }
@@ -240,6 +288,15 @@ Item {
             welcome.localPath(Qt.resolvedUrl("setup-check.ps1"))]
         format: "json"
         onFinished: welcome.checks = data ?? {}
+    }
+
+    // Draws the wallpaper's colours again with this Material You scheme and mode, through matugen/apply.ps1
+    function applyScheme(newScheme: string, newMode: string) {
+        scheme = newScheme
+        schemeMode = newMode
+        applyTheme.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+            localPath(Qt.resolvedUrl("../../matugen/apply.ps1")), "-Scheme", newScheme, "-Mode", newMode]
+        applyTheme.run()
     }
 
     Process {
@@ -281,10 +338,10 @@ Item {
 
     // Asks for administrator rights itself, then the check runs again
     Process {
-        id: installCpuTemp
+        id: installSensors
 
         command: ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-            welcome.localPath(Qt.resolvedUrl("../FrameDashboard/cpu-temp.ps1")), "-Install"]
+            welcome.localPath(Qt.resolvedUrl("../FrameDashboard/sensors.ps1")), "-Install"]
         onFinished: check.run()
     }
 
@@ -314,12 +371,14 @@ Item {
         property string label
         property string glyph
         property bool filled: false
+        // Behind it while not filled; on a card, fieldColor
+        property color restColor: welcome.cardColor
         signal clicked
 
         implicitWidth: pillRow.implicitWidth + 28
         implicitHeight: 36
         radius: height / 2
-        color: filled ? welcome.accentColor : pillHover.hovered ? welcome.hoverColor : welcome.cardColor
+        color: filled ? welcome.accentColor : pillHover.hovered ? welcome.hoverColor : restColor
         opacity: enabled ? 1 : 0.5
         scale: pillTap.pressed ? 0.95 : 1
 
@@ -383,54 +442,132 @@ Item {
         }
     }
 
-    // A setting: its name and a pill for each value. With key, the value is ThemeSettings' and is saved there
-    component Choice: RowLayout {
-        id: choice
+    // A setting on its own card: its name and what it does, then its control. A setting whose value is true or false,
+    // and has no options, is a switch beside its name; otherwise a pill for each option, under it. With key, the value
+    // is ThemeSettings' and is saved there; without it, value and picked are the caller's. Anything inside the card
+    // goes under the control, such as a field it needs
+    component Setting: Rectangle {
+        id: setting
 
         property string title
+        property string description
         property string key
         property var options: []
         property var value: key !== "" ? ThemeSettings[key] : undefined
+        // Any number of the options on at once, for a list setting
+        property bool multiple: false
+        readonly property bool isSwitch: options.length === 0 && typeof value === "boolean"
+        default property alias extra: extraColumn.data
         signal picked(var id)
 
-        Layout.fillWidth: true
-        spacing: 12
-
-        Label {
-            Layout.preferredWidth: 96
-            text: choice.title
-            font.weight: 600
+        function choose(id: var) {
+            if (key !== "")
+                ThemeSettings.set(key, id)
+            picked(id)
         }
-        Flow {
-            Layout.fillWidth: true
-            spacing: 6
 
-            Repeater {
-                model: choice.options
+        Layout.fillWidth: true
+        implicitHeight: settingBody.implicitHeight + 28
+        radius: 14
+        color: welcome.cardColor
 
-                Pill {
-                    required property var modelData
+        ColumnLayout {
+            id: settingBody
 
-                    implicitHeight: 30
-                    label: modelData.name
-                    filled: choice.value === modelData.id
-                    onClicked: {
-                        if (choice.key !== "")
-                            ThemeSettings.set(choice.key, modelData.id)
-                        choice.picked(modelData.id)
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 14
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: setting.title
+                        font.weight: 600
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: setting.description
+                        color: welcome.secondaryColor
+                        font.pixelSize: 11
+                    }
+                }
+
+                // On or off
+                Rectangle {
+                    visible: setting.isSwitch
+                    implicitWidth: 42
+                    implicitHeight: 24
+                    radius: 12
+                    color: setting.value ? welcome.accentColor : Qt.alpha(welcome.textColor, switchHover.hovered ? 0.2 : 0.14)
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.name: setting.title
+                    Accessible.checked: setting.value === true
+
+                    Behavior on color {
+                        ColorAnimation { duration: 160 }
+                    }
+
+                    Rectangle {
+                        width: 18
+                        height: 18
+                        radius: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: setting.value ? parent.width - width - 3 : 3
+                        color: setting.value ? welcome.textOnAccentColor : welcome.textColor
+
+                        Behavior on x {
+                            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                        }
+                    }
+                    HoverHandler {
+                        id: switchHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        onTapped: setting.choose(!setting.value)
                     }
                 }
             }
-        }
-    }
 
-    // A small hint under a setting
-    component Hint: Label {
-        Layout.fillWidth: true
-        Layout.leftMargin: 108
-        Layout.topMargin: -4
-        color: welcome.secondaryColor
-        font.pixelSize: 11
+            Flow {
+                Layout.fillWidth: true
+                visible: setting.options.length > 0
+                spacing: 6
+
+                Repeater {
+                    model: setting.options
+
+                    Pill {
+                        required property var modelData
+
+                        implicitHeight: 30
+                        restColor: welcome.fieldColor
+                        label: modelData.name
+                        filled: setting.multiple ? setting.value.includes(modelData.id) : setting.value === modelData.id
+                        onClicked: setting.choose(!setting.multiple ? modelData.id : filled
+                            ? setting.value.filter(id => id !== modelData.id) : [...setting.value, modelData.id])
+                    }
+                }
+            }
+
+            ColumnLayout {
+                id: extraColumn
+
+                Layout.fillWidth: true
+                visible: children.length > 0
+                spacing: 6
+            }
+        }
     }
 
     // One page, or its picture: slides and fades in when it's the current one
@@ -702,7 +839,7 @@ Item {
     }
 
     // Up while the fonts install; the system font shows it, as the theme's aren't there yet
-    Window {
+    PopupWindow {
         id: fontsNotice
 
         readonly property var screen: Qt.application.screens[0]
@@ -744,7 +881,7 @@ Item {
         }
     }
 
-    Window {
+    PopupWindow {
         id: guide
 
         width: welcome.panelWidth
@@ -909,114 +1046,101 @@ Item {
                         }
                     }
 
-                    // Colours: the theme's own, which change as soon as a scheme is applied
+                    // Settings: its sections
                     Page {
-                        id: coloursPicture
-
                         index: 2
                         anchors.fill: parent
 
-                        Grid {
-                            anchors.centerIn: parent
-                            columns: 3
-                            spacing: 16
-
-                            Repeater {
-                                model: [welcome.accentColor, welcome.textColor, welcome.secondaryColor,
-                                    welcome.panelColor, welcome.goodColor, welcome.warnColor, welcome.badColor,
-                                    welcome.hoverColor, welcome.textOnAccentColor]
-
-                                Rectangle {
-                                    id: swatch
-
-                                    required property color modelData
-                                    required property int index
-
-                                    width: 56
-                                    height: 56
-                                    radius: 28
-                                    color: modelData
-                                    border.width: 1
-                                    border.color: Qt.alpha(welcome.textColor, 0.12)
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: 600 }
-                                    }
-
-                                    SequentialAnimation {
-                                        running: coloursPicture.active
-                                        PropertyAction { target: swatch; property: "scale"; value: 0 }
-                                        PauseAnimation { duration: 60 + swatch.index * 45 }
-                                        NumberAnimation {
-                                            target: swatch
-                                            property: "scale"
-                                            to: 1
-                                            duration: 360
-                                            easing.type: Easing.OutBack
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Settings: what they look like with the choices made
-                    Page {
-                        id: settingsPicture
-
-                        index: 3
-                        anchors.fill: parent
-
-                        property date now: new Date()
-
-                        Timer {
-                            interval: 1000
-                            repeat: true
-                            running: guide.visible && settingsPicture.active
-                            onTriggered: settingsPicture.now = new Date()
-                        }
-
-                        Column {
-                            anchors.centerIn: parent
-                            spacing: 18
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            spacing: 4
 
                             Label {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: Qt.formatTime(settingsPicture.now, ThemeSettings.use24Hour ? "HH:mm" : "h:mm AP")
-                                font.pixelSize: 56
+                                Layout.leftMargin: 8
+                                Layout.bottomMargin: 8
+                                text: qsTr("Settings")
+                                font.pixelSize: 20
                                 font.weight: 700
                             }
                             Repeater {
-                                model: [
-                                    { glyph: "partly_cloudy_day", text: ThemeSettings.units === "imperial" ? "72°F · 8 mph" : "22°C · 13 km/h" },
-                                    { glyph: "videocam", text: ThemeSettings.recorder === "obs" ? "OBS Studio" : qsTr("NVIDIA app") },
-                                    { glyph: "monitor", text: welcome.allScreens ? qsTr("Every screen") : qsTr("Main screen") },
-                                    { glyph: "update", text: welcome.updateCheck ? qsTr("Looks for updates") : qsTr("No update check") }
-                                ]
+                                model: welcome.settingsSections
 
-                                Row {
+                                Rectangle {
+                                    id: section
+
                                     required property var modelData
+                                    required property int index
+                                    readonly property bool selected: welcome.settingsTab === index
 
-                                    spacing: 10
+                                    Layout.fillWidth: true
+                                    implicitHeight: 56
+                                    radius: 14
+                                    color: selected ? Qt.alpha(welcome.accentColor, 0.18)
+                                        : sectionHover.hovered ? welcome.hoverColor : "transparent"
+                                    Accessible.role: Accessible.PageTab
+                                    Accessible.name: modelData.name
 
-                                    Glyph {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: parent.modelData.glyph
-                                        color: welcome.accentColor
+                                    Behavior on color {
+                                        ColorAnimation { duration: 160 }
                                     }
-                                    Label {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: parent.modelData.text
-                                        wrapMode: Text.NoWrap
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        spacing: 12
+
+                                        Glyph {
+                                            text: section.modelData.glyph
+                                            color: section.selected ? welcome.accentColor : welcome.secondaryColor
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 0
+
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: section.modelData.name
+                                                font.weight: 600
+                                                wrapMode: Text.NoWrap
+                                                elide: Text.ElideRight
+                                            }
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: section.modelData.detail
+                                                color: welcome.secondaryColor
+                                                font.pixelSize: 11
+                                                wrapMode: Text.NoWrap
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                    }
+                                    HoverHandler {
+                                        id: sectionHover
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    TapHandler {
+                                        onTapped: welcome.settingsTab = section.index
                                     }
                                 }
+                            }
+                            Item {
+                                Layout.fillHeight: true
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 8
+                                text: qsTr("Saved as you change them, and kept across updates of the theme.")
+                                color: welcome.secondaryColor
+                                font.pixelSize: 11
                             }
                         }
                     }
 
                     // Where things are: the frame with that panel, and a picture of the panel
                     Page {
-                        index: 4
+                        index: 3
                         anchors.fill: parent
 
                         ColumnLayout {
@@ -1072,7 +1196,7 @@ Item {
                     Page {
                         id: extrasPicture
 
-                        index: 5
+                        index: 4
                         anchors.fill: parent
 
                         FloatingGlyph {
@@ -1086,7 +1210,7 @@ Item {
                     Page {
                         id: changesPicture
 
-                        index: 6
+                        index: 5
                         anchors.fill: parent
 
                         FloatingGlyph {
@@ -1292,71 +1416,9 @@ Item {
                             }
                         }
 
-                        // Colours
+                        // Settings: the section picked in the sidebar, one card per setting
                         Page {
                             index: 2
-                            anchors.fill: parent
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                spacing: 16
-
-                                Heading {
-                                    title: qsTr("Colours")
-                                    subtitle: qsTr("The colours come from your wallpaper and follow it when it changes. Pick how they are drawn; the utilities panel and the launcher's : actions change them later.")
-                                }
-                                Flow {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-
-                                    Repeater {
-                                        model: welcome.schemes
-
-                                        Pill {
-                                            required property var modelData
-
-                                            label: modelData.name
-                                            filled: welcome.scheme === modelData.id
-                                            onClicked: welcome.scheme = modelData.id
-                                        }
-                                    }
-                                }
-                                Row {
-                                    spacing: 8
-
-                                    Pill {
-                                        glyph: "dark_mode"
-                                        label: qsTr("Dark")
-                                        filled: welcome.schemeMode === "dark"
-                                        onClicked: welcome.schemeMode = "dark"
-                                    }
-                                    Pill {
-                                        glyph: "light_mode"
-                                        label: qsTr("Light")
-                                        filled: welcome.schemeMode === "light"
-                                        onClicked: welcome.schemeMode = "light"
-                                    }
-                                }
-                                Item {
-                                    Layout.fillHeight: true
-                                }
-                                Pill {
-                                    glyph: applyTheme.running ? "hourglass_top" : "palette"
-                                    label: applyTheme.running ? qsTr("Applying…") : qsTr("Apply")
-                                    enabled: !applyTheme.running && welcome.checks.matugen === true
-                                    onClicked: {
-                                        applyTheme.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-                                            "Bypass", "-File", welcome.localPath(Qt.resolvedUrl("../../matugen/apply.ps1")),
-                                            "-Scheme", welcome.scheme, "-Mode", welcome.schemeMode]
-                                        applyTheme.run()
-                                    }
-                                }
-                            }
-                        }
-
-                        // Settings
-                        Page {
-                            index: 3
                             anchors.fill: parent
 
                             Flickable {
@@ -1369,204 +1431,493 @@ Item {
                                     id: settingsColumn
 
                                     width: parent.width
-                                    spacing: 12
+                                    spacing: 8
 
                                     Heading {
-                                        title: qsTr("Settings")
-                                        subtitle: qsTr("Kept across updates of the theme.")
+                                        Layout.bottomMargin: 8
+                                        title: welcome.settingsSections[welcome.settingsTab].name
                                     }
 
-                                    // The weather's place, found by name and saved by YASB's weather service
-                                    RowLayout {
+                                    // Weather & time
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 12
+                                        visible: welcome.settingsTab === 0
+                                        spacing: 8
 
-                                        Label {
-                                            Layout.preferredWidth: 96
-                                            Layout.alignment: Qt.AlignTop
-                                            Layout.topMargin: 8
-                                            text: qsTr("Weather")
-                                            font.weight: 600
-                                        }
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 6
+                                        // Found by name and saved by YASB's weather service
+                                        Setting {
+                                            title: qsTr("Place")
+                                            description: qsTr("For the weather on the dashboard and the bar.")
 
-                                            TextField {
-                                                id: placeField
-
-                                                // The saved place as it shows in the field: its name and region
-                                                readonly property string saved: forecast.item?.hasLocation
-                                                    ? forecast.item.location.name + ", " + forecast.item.location.region : ""
-                                                // The field shows the saved place until the user types
-                                                property bool typing: false
-
+                                            ColumnLayout {
                                                 Layout.fillWidth: true
-                                                // Fluent reads these from a style config that isn't there once the background is replaced
-                                                leftPadding: 14
-                                                rightPadding: 14
-                                                topPadding: 8
-                                                bottomPadding: 8
-                                                topInset: 0
-                                                bottomInset: 0
-                                                leftInset: 0
-                                                rightInset: 0
-                                                placeholderText: qsTr("Search a place, such as New York")
-                                                placeholderTextColor: welcome.secondaryColor
-                                                color: welcome.textColor
-                                                font.family: welcome.fontFamily
-                                                font.pixelSize: 13
-                                                background: Rectangle {
-                                                    radius: height / 2
-                                                    color: welcome.cardColor
-                                                }
-                                                // Searches as the user types (the service waits for a pause)
-                                                onTextEdited: {
-                                                    typing = true
-                                                    forecast.item?.search(text)
-                                                }
-                                                onSavedChanged: {
-                                                    if (!typing)
-                                                        text = saved
-                                                }
-                                                // Leaving it half typed puts the saved place back
-                                                onActiveFocusChanged: {
-                                                    if (!activeFocus) {
-                                                        typing = false
-                                                        text = saved
+                                                spacing: 6
+
+                                                TextField {
+                                                    id: placeField
+
+                                                    // The saved place as it shows in the field: its name and region
+                                                    readonly property string saved: forecast.item?.hasLocation
+                                                        ? forecast.item.location.name + ", " + forecast.item.location.region : ""
+                                                    // The field shows the saved place until the user types
+                                                    property bool typing: false
+
+                                                    Layout.fillWidth: true
+                                                    // Fluent reads these from a style config that isn't there once the background is replaced
+                                                    leftPadding: 14
+                                                    rightPadding: 14
+                                                    topPadding: 8
+                                                    bottomPadding: 8
+                                                    topInset: 0
+                                                    bottomInset: 0
+                                                    leftInset: 0
+                                                    rightInset: 0
+                                                    placeholderText: qsTr("Search a place, such as New York")
+                                                    placeholderTextColor: welcome.secondaryColor
+                                                    color: welcome.textColor
+                                                    font.family: welcome.fontFamily
+                                                    font.pixelSize: 13
+                                                    background: Rectangle {
+                                                        radius: height / 2
+                                                        color: welcome.fieldColor
                                                     }
+                                                    // Searches as the user types (the service waits for a pause)
+                                                    onTextEdited: {
+                                                        typing = true
+                                                        forecast.item?.search(text)
+                                                    }
+                                                    onSavedChanged: {
+                                                        if (!typing)
+                                                            text = saved
+                                                    }
+                                                    // Leaving it half typed puts the saved place back
+                                                    onActiveFocusChanged: {
+                                                        if (!activeFocus) {
+                                                            typing = false
+                                                            text = saved
+                                                        }
+                                                    }
+                                                    Component.onCompleted: text = saved
                                                 }
-                                                Component.onCompleted: text = saved
-                                            }
 
-                                            ListView {
-                                                Layout.fillWidth: true
-                                                implicitHeight: Math.min(contentHeight, 96)
-                                                visible: placeField.typing && placeField.text.length >= 2
-                                                clip: true
-                                                model: forecast.item?.searchResults ?? []
+                                                ListView {
+                                                    Layout.fillWidth: true
+                                                    implicitHeight: Math.min(contentHeight, 96)
+                                                    visible: placeField.typing && placeField.text.length >= 2
+                                                    clip: true
+                                                    model: forecast.item?.searchResults ?? []
 
-                                                delegate: Rectangle {
-                                                    id: result
+                                                    delegate: Rectangle {
+                                                        id: result
 
-                                                    required property var modelData
+                                                        required property var modelData
 
-                                                    width: ListView.view.width
-                                                    implicitHeight: 32
-                                                    radius: 8
-                                                    color: resultHover.hovered ? welcome.hoverColor : "transparent"
+                                                        width: ListView.view.width
+                                                        implicitHeight: 32
+                                                        radius: 8
+                                                        color: resultHover.hovered ? welcome.hoverColor : "transparent"
 
-                                                    Label {
-                                                        anchors.left: parent.left
-                                                        anchors.right: parent.right
-                                                        anchors.leftMargin: 12
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        text: result.modelData.name + " · " + result.modelData.region
-                                                        wrapMode: Text.NoWrap
-                                                        elide: Text.ElideRight
-                                                    }
-                                                    HoverHandler {
-                                                        id: resultHover
-                                                        cursorShape: Qt.PointingHandCursor
-                                                    }
-                                                    TapHandler {
-                                                        onTapped: {
-                                                            forecast.item.setLocation(result.modelData)
-                                                            placeField.typing = false
-                                                            placeField.text = placeField.saved
+                                                        Label {
+                                                            anchors.left: parent.left
+                                                            anchors.right: parent.right
+                                                            anchors.leftMargin: 12
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            text: result.modelData.name + " · " + result.modelData.region
+                                                            wrapMode: Text.NoWrap
+                                                            elide: Text.ElideRight
+                                                        }
+                                                        HoverHandler {
+                                                            id: resultHover
+                                                            cursorShape: Qt.PointingHandCursor
+                                                        }
+                                                        TapHandler {
+                                                            onTapped: {
+                                                                forecast.item.setLocation(result.modelData)
+                                                                placeField.typing = false
+                                                                placeField.text = placeField.saved
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
                                         }
+                                        Setting {
+                                            title: qsTr("Units")
+                                            key: "units"
+                                            options: [{ id: "metric", name: qsTr("Metric · °C, km/h") }, { id: "imperial", name: qsTr("Imperial · °F, mph") }]
+                                        }
+                                        Setting {
+                                            title: qsTr("Clock")
+                                            key: "clock"
+                                            options: [{ id: "auto", name: qsTr("As Windows") }, { id: "24h", name: "24h" }, { id: "12h", name: "12h" }]
+                                        }
                                     }
 
-                                    Choice {
-                                        title: qsTr("Units")
-                                        key: "units"
-                                        options: [{ id: "metric", name: qsTr("Metric · °C, km/h") }, { id: "imperial", name: qsTr("Imperial · °F, mph") }]
-                                    }
-                                    Choice {
-                                        title: qsTr("Clock")
-                                        key: "clock"
-                                        options: [{ id: "auto", name: qsTr("As Windows") }, { id: "24h", name: "24h" }, { id: "12h", name: "12h" }]
-                                    }
-                                    Choice {
-                                        title: qsTr("Recorder")
-                                        key: "recorder"
-                                        options: [{ id: "nvidia", name: qsTr("NVIDIA · Alt+F9") }, { id: "obs", name: "OBS Studio" }]
-                                    }
-                                    // OBS is driven through its WebSocket server, which has to be turned on in OBS
+                                    // Workspaces
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        Layout.leftMargin: 108
-                                        Layout.topMargin: -6
-                                        visible: ThemeSettings.recorder === "obs"
-                                        spacing: 6
+                                        visible: welcome.settingsTab === 1
+                                        spacing: 8
+
+                                        Setting {
+                                            title: qsTr("Window icons")
+                                            description: qsTr("The active workspace's pill shows the icons of its windows.")
+                                            key: "workspaceIcons"
+                                        }
+                                        Setting {
+                                            title: qsTr("Hide empty workspaces")
+                                            description: qsTr("Only workspaces with windows, and the active one, get a pill.")
+                                            key: "hideEmptyWorkspaces"
+                                        }
+                                        Setting {
+                                            title: qsTr("Virtual desktops")
+                                            description: qsTr("While komorebi, GlazeWM or LeopardWM isn't running, the pills show Windows' virtual desktops; off shows nothing.")
+                                            key: "virtualDesktops"
+                                        }
+                                        Setting {
+                                            title: qsTr("App bar")
+                                            description: qsTr("Under the workspaces: the pinned apps and the open windows of the screen, one icon per app. Click to switch, middle-click for a new one, right-click for more.")
+                                            key: "taskbar"
+                                        }
+                                    }
+
+                                    // Wallpapers
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        visible: welcome.settingsTab === 2
+                                        spacing: 8
+
+                                        Setting {
+                                            title: qsTr("Source")
+                                            description: qsTr("Automatic uses Wallpaper Engine when it's installed, your pictures otherwise.")
+                                            key: "wallpaperSource"
+                                            options: [{ id: "auto", name: qsTr("Automatic") }, { id: "folders", name: qsTr("Pictures") }]
+                                                .concat(welcome.checks.wallpaperEngine ? [{ id: "wallpaperengine", name: "Wallpaper Engine" }] : [])
+                                        }
+                                        // The folder of pictures, when they don't come from Wallpaper Engine
+                                        Setting {
+                                            visible: ThemeSettings.wallpaperSource !== "wallpaperengine"
+                                            title: qsTr("Folder")
+                                            description: qsTr("Where the picker (%1) finds pictures.").arg(welcome.keyText(ThemeSettings.wallpapersHotkey))
+
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 6
+
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: ThemeSettings.wallpaperFolder || qsTr("Your Pictures folder")
+                                                    color: welcome.secondaryColor
+                                                    font.pixelSize: 11
+                                                    elide: Text.ElideMiddle
+                                                    wrapMode: Text.NoWrap
+                                                }
+                                                Pill {
+                                                    implicitHeight: 28
+                                                    restColor: welcome.fieldColor
+                                                    label: qsTr("Choose…")
+                                                    onClicked: folderDialog.open()
+                                                }
+                                                Pill {
+                                                    implicitHeight: 28
+                                                    restColor: welcome.fieldColor
+                                                    visible: ThemeSettings.wallpaperFolder !== ""
+                                                    label: qsTr("Reset")
+                                                    onClicked: ThemeSettings.set("wallpaperFolder", "")
+                                                }
+                                                FolderDialog {
+                                                    id: folderDialog
+
+                                                    title: qsTr("Folder of wallpapers")
+                                                    onAccepted: ThemeSettings.set("wallpaperFolder",
+                                                        decodeURIComponent(selectedFolder.toString().replace("file:///", "")).replace(/\//g, "\\"))
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Colours: applied as soon as they're picked
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        visible: welcome.settingsTab === 3
+                                        spacing: 8
+
+                                        Setting {
+                                            title: qsTr("Scheme")
+                                            description: welcome.checks.matugen === false
+                                                ? qsTr("Needs matugen: cargo install matugen")
+                                                : qsTr("How the colours are drawn from your wallpaper.")
+
+                                            Flow {
+                                                Layout.fillWidth: true
+                                                spacing: 6
+
+                                                Repeater {
+                                                    model: welcome.schemes
+
+                                                    Pill {
+                                                        required property var modelData
+
+                                                        implicitHeight: 28
+                                                        restColor: welcome.fieldColor
+                                                        label: modelData.name
+                                                        filled: welcome.scheme === modelData.id
+                                                        enabled: !applyTheme.running && welcome.checks.matugen !== false
+                                                        onClicked: if (!filled) welcome.applyScheme(modelData.id, welcome.schemeMode)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Setting {
+                                            title: qsTr("Mode")
+                                            description: qsTr("Dark or light colours.")
+
+                                            Row {
+                                                spacing: 6
+
+                                                Repeater {
+                                                    model: [{ id: "dark", name: qsTr("Dark"), glyph: "dark_mode" },
+                                                        { id: "light", name: qsTr("Light"), glyph: "light_mode" }]
+
+                                                    Pill {
+                                                        required property var modelData
+
+                                                        implicitHeight: 28
+                                                        restColor: welcome.fieldColor
+                                                        glyph: modelData.glyph
+                                                        label: modelData.name
+                                                        filled: welcome.schemeMode === modelData.id
+                                                        enabled: !applyTheme.running && welcome.checks.matugen !== false
+                                                        onClicked: if (!filled) welcome.applyScheme(welcome.scheme, modelData.id)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Panels
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        visible: welcome.settingsTab === 4
+                                        spacing: 8
+
+                                        Setting {
+                                            title: qsTr("Open the launcher on hover")
+                                            description: qsTr("Besides a click on the bottom edge's middle and %1.").arg(welcome.keyText(ThemeSettings.launcherHotkey))
+                                            key: "launcherOnHover"
+                                        }
+                                        Setting {
+                                            title: qsTr("Notification pop-ups")
+                                            description: qsTr("How long new notifications stay on the right edge. Off leaves them to Windows' own banners.")
+                                            key: "toastTimeout"
+                                            options: [{ id: 0, name: qsTr("Off") }, { id: 4000, name: qsTr("Short") }, { id: 6000, name: qsTr("Normal") }, { id: 10000, name: qsTr("Long") }]
+                                        }
+                                        // OBS is driven through its WebSocket server, which has to be turned on in OBS
+                                        Setting {
+                                            title: qsTr("Screen recorder")
+                                            description: ThemeSettings.recorder === "obs"
+                                                ? qsTr("Turn on OBS's WebSocket server in Tools > WebSocket Server Settings, and give its password here when authentication is on.")
+                                                : qsTr("What the utilities panel's record button uses.")
+                                            key: "recorder"
+                                            options: [{ id: "nvidia", name: qsTr("NVIDIA · Alt+F9") }, { id: "obs", name: "OBS Studio" }]
+
+                                            TextField {
+                                                Layout.fillWidth: true
+                                                // Fluent reads these from a style config that isn't there once the background is replaced
+                                                leftPadding: 14
+                                                rightPadding: 14
+                                                topPadding: 6
+                                                bottomPadding: 6
+                                                topInset: 0
+                                                bottomInset: 0
+                                                leftInset: 0
+                                                rightInset: 0
+                                                visible: ThemeSettings.recorder === "obs"
+                                            text: ThemeSettings.obsPassword
+                                                echoMode: TextInput.Password
+                                                placeholderText: qsTr("WebSocket password, empty without one")
+                                                placeholderTextColor: welcome.secondaryColor
+                                                color: welcome.textColor
+                                                font.family: welcome.fontFamily
+                                                font.pixelSize: 12
+                                                background: Rectangle {
+                                                    radius: height / 2
+                                                    color: welcome.fieldColor
+                                                }
+                                                onEditingFinished: ThemeSettings.set("obsPassword", text)
+                                            }
+                                        }
+                                    }
+
+                                    // System; screens and updates change config.yaml, and YASB reloads it and the guide comes back here
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        visible: welcome.settingsTab === 5
+                                        spacing: 8
+
+                                        Setting {
+                                            title: qsTr("Screens")
+                                            description: qsTr("Where the frame is drawn.")
+                                            value: welcome.allScreens ? "all" : "primary"
+                                            options: [{ id: "primary", name: qsTr("Main screen") }, { id: "all", name: qsTr("Every screen") }]
+                                            onPicked: id => welcome.editConfig(/(screens:\s*\n\s*- )(?:"\*"|primary)/g,
+                                                "$1" + (id === "all" ? "\"*\"" : "primary"))
+                                        }
+                                        Setting {
+                                            title: qsTr("Check for YASB updates")
+                                            description: qsTr("YASB tells you when a new version of itself is out. The theme's own updates show in the utilities panel")
+                                            value: welcome.updateCheck
+                                            onPicked: id => welcome.editConfig(/^update_check:\s*(true|false)/m, "update_check: " + id)
+                                        }
+                                        // The frame takes the taskbar's place
+                                        Setting {
+                                            title: qsTr("Hide Windows' taskbar")
+                                            description: qsTr("Recommended: the frame takes its place. Shown, it sits over the frame's bottom edge and hides the launcher's corner.")
+                                            value: welcome.taskbarAutoHide
+                                            onPicked: id => welcome.runTaskbar(id ? "on" : "off")
+                                        }
+                                        Setting {
+                                            visible: welcome.checks.komorebi === true
+                                            title: qsTr("Start with komorebi")
+                                            description: qsTr("What the bar's komorebi buttons start, stop and reload with it: whkd for its keys, masir for focus following the mouse, komorebi's own bar.")
+                                            key: "komorebiWith"
+                                            multiple: true
+                                            options: [{ id: "whkd", name: "whkd" }, { id: "masir", name: "masir" }, { id: "bar", name: "komorebi-bar" }]
+                                        }
+                                    }
+
+                                    // Shortcuts: click one, then press the new keys; Backspace turns it off, Escape leaves it
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        visible: welcome.settingsTab === 6
+                                        spacing: 8
+
+                                        Repeater {
+                                            model: welcome.shortcuts
+
+                                            delegate: Setting {
+                                                id: shortcut
+
+                                                required property var modelData
+
+                                                title: modelData.name
+                                                description: modelData.detail
+                                                value: ThemeSettings[modelData.key]
+
+                                                // The keys, as a field that records the next ones pressed
+                                                Rectangle {
+                                                    id: recorder
+
+                                                    property string problem: ""
+
+                                                    Layout.fillWidth: true
+                                                    implicitHeight: 34
+                                                    radius: height / 2
+                                                    color: activeFocus ? Qt.alpha(welcome.accentColor, 0.16)
+                                                        : recorderHover.hovered ? Qt.alpha(welcome.textColor, 0.1) : welcome.fieldColor
+                                                    border.width: activeFocus ? 1 : 0
+                                                    border.color: welcome.accentColor
+                                                    activeFocusOnTab: true
+                                                    Accessible.role: Accessible.Button
+                                                    Accessible.name: qsTr("%1 shortcut: %2").arg(shortcut.modelData.name)
+                                                        .arg(welcome.keyText(shortcut.value))
+
+                                                    onActiveFocusChanged: problem = ""
+
+                                                    Keys.onPressed: event => {
+                                                        event.accepted = true
+                                                        if (event.key === Qt.Key_Escape) {
+                                                            recorder.focus = false
+                                                            return
+                                                        }
+                                                        if (event.key === Qt.Key_Backspace && event.modifiers === Qt.NoModifier) {
+                                                            ThemeSettings.set(shortcut.modelData.key, "")
+                                                            recorder.focus = false
+                                                            return
+                                                        }
+                                                        // Waits for the key that comes with the modifiers
+                                                        if ([Qt.Key_Alt, Qt.Key_Control, Qt.Key_Shift, Qt.Key_Meta, Qt.Key_AltGr].includes(event.key))
+                                                            return
+                                                        const name = welcome.keyName(event)
+                                                        const modifiers = [[Qt.MetaModifier, "win"], [Qt.ControlModifier, "ctrl"],
+                                                            [Qt.AltModifier, "alt"], [Qt.ShiftModifier, "shift"]]
+                                                            .filter(pair => event.modifiers & pair[0]).map(pair => pair[1])
+                                                        if (name === "") {
+                                                            recorder.problem = qsTr("YASB can't use that key")
+                                                            return
+                                                        }
+                                                        // A key alone would stop working everywhere else, except F keys
+                                                        if (modifiers.length === 0 && !/^f\d+$/.test(name)) {
+                                                            recorder.problem = qsTr("Hold Alt, Ctrl, Shift or Win with it")
+                                                            return
+                                                        }
+                                                        const keys = [...modifiers, name].join("+")
+                                                        const taken = welcome.shortcuts.find(other => other.key !== shortcut.modelData.key
+                                                            && ThemeSettings[other.key] === keys)
+                                                        if (taken) {
+                                                            recorder.problem = qsTr("Already the %1's").arg(taken.name.toLowerCase())
+                                                            return
+                                                        }
+                                                        ThemeSettings.set(shortcut.modelData.key, keys)
+                                                        recorder.focus = false
+                                                    }
+
+                                                    RowLayout {
+                                                        anchors.fill: parent
+                                                        anchors.leftMargin: 14
+                                                        anchors.rightMargin: 14
+                                                        spacing: 8
+
+                                                        Text {
+                                                            text: "keyboard"
+                                                            color: welcome.secondaryColor
+                                                            font.family: welcome.iconFamily
+                                                            font.pixelSize: 16
+                                                        }
+                                                        Label {
+                                                            Layout.fillWidth: true
+                                                            text: recorder.problem !== "" ? recorder.problem
+                                                                : recorder.activeFocus ? qsTr("Press the keys… Backspace turns it off, Escape leaves it")
+                                                                : welcome.keyText(shortcut.value)
+                                                            color: recorder.problem !== "" ? welcome.theme.colors.critical
+                                                                : recorder.activeFocus ? welcome.secondaryColor : welcome.textColor
+                                                            font.pixelSize: 12
+                                                            font.weight: recorder.activeFocus ? 400 : 600
+                                                            elide: Text.ElideRight
+                                                        }
+                                                    }
+                                                    HoverHandler {
+                                                        id: recorderHover
+
+                                                        cursorShape: Qt.PointingHandCursor
+                                                    }
+                                                    TapHandler {
+                                                        onTapped: recorder.forceActiveFocus()
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Back to the theme's own shortcuts
+                                        Pill {
+                                            Layout.topMargin: 4
+                                            glyph: "restart_alt"
+                                            label: qsTr("Restore the defaults")
+                                            enabled: welcome.shortcuts.some(item => ThemeSettings[item.key] !== ThemeSettings.hotkeyDefaults[item.key])
+                                            onClicked: {
+                                                for (const item of welcome.shortcuts)
+                                                    ThemeSettings.set(item.key, ThemeSettings.hotkeyDefaults[item.key])
+                                            }
+                                        }
 
                                         Label {
                                             Layout.fillWidth: true
-                                            text: qsTr("Turn on OBS's WebSocket server in Tools > WebSocket Server Settings, and give its password here when authentication is on.")
+                                            Layout.topMargin: 4
+                                            text: qsTr("A shortcut another app already uses doesn't work: YASB's log says which. While a shortcut works, pressing it here runs it instead of recording it.")
+                                            wrapMode: Text.WordWrap
                                             color: welcome.secondaryColor
                                             font.pixelSize: 11
                                         }
-                                        TextField {
-                                            Layout.fillWidth: true
-                                            // Fluent reads these from a style config that isn't there once the background is replaced
-                                            leftPadding: 14
-                                            rightPadding: 14
-                                            topPadding: 6
-                                            bottomPadding: 6
-                                            topInset: 0
-                                            bottomInset: 0
-                                            leftInset: 0
-                                            rightInset: 0
-                                            text: ThemeSettings.obsPassword
-                                            echoMode: TextInput.Password
-                                            placeholderText: qsTr("WebSocket password, empty without one")
-                                            placeholderTextColor: welcome.secondaryColor
-                                            color: welcome.textColor
-                                            font.family: welcome.fontFamily
-                                            font.pixelSize: 12
-                                            background: Rectangle {
-                                                radius: height / 2
-                                                color: welcome.cardColor
-                                            }
-                                            onEditingFinished: ThemeSettings.set("obsPassword", text)
-                                        }
-                                    }
-                                    Choice {
-                                        title: qsTr("Wallpapers")
-                                        key: "wallpaperSource"
-                                        options: [{ id: "auto", name: qsTr("Automatic") }, { id: "folders", name: qsTr("Pictures") }]
-                                            .concat(welcome.checks.wallpaperEngine ? [{ id: "wallpaperengine", name: "Wallpaper Engine" }] : [])
-                                    }
-                                    // These change config.yaml; YASB reloads it and the guide comes back here
-                                    Choice {
-                                        title: qsTr("Screens")
-                                        value: welcome.allScreens ? "all" : "primary"
-                                        options: [{ id: "primary", name: qsTr("Main screen") }, { id: "all", name: qsTr("Every screen") }]
-                                        onPicked: id => welcome.editConfig(/(screens:\s*\n\s*- )(?:"\*"|primary)/g,
-                                            "$1" + (id === "all" ? "\"*\"" : "primary"))
-                                    }
-                                    Choice {
-                                        title: qsTr("Updates")
-                                        value: welcome.updateCheck
-                                        options: [{ id: true, name: qsTr("Check on start") }, { id: false, name: qsTr("Off") }]
-                                        onPicked: id => welcome.editConfig(/^update_check:\s*(true|false)/m, "update_check: " + id)
-                                    }
-                                    Hint {
-                                        text: qsTr("YASB tells you when a new version of itself is out. The theme updates with: yasbc addons update ashbornxs.yasbelestia")
-                                    }
-                                    // The frame takes the taskbar's place
-                                    Choice {
-                                        title: qsTr("Taskbar")
-                                        value: welcome.taskbarAutoHide
-                                        options: [{ id: true, name: qsTr("Hide automatically") }, { id: false, name: qsTr("Always show") }]
-                                        onPicked: id => welcome.runTaskbar(id ? "on" : "off")
-                                    }
-                                    Hint {
-                                        text: qsTr("Recommended: the frame takes the taskbar's place, so a taskbar always shown sits over its bottom edge, splits the screen in two and hides the launcher's corner. Windows' own setting, under Personalization > Taskbar.")
                                     }
                                 }
                             }
@@ -1576,7 +1927,7 @@ Item {
                         Page {
                             id: keysPage
 
-                            index: 4
+                            index: 3
                             anchors.fill: parent
 
                             ColumnLayout {
@@ -1665,7 +2016,7 @@ Item {
 
                         // Extras
                         Page {
-                            index: 5
+                            index: 4
                             anchors.fill: parent
 
                             ColumnLayout {
@@ -1690,24 +2041,22 @@ Item {
                                         spacing: 0
 
                                         Label {
-                                            text: qsTr("CPU temperature on the dashboard")
+                                            text: qsTr("Temperatures, clocks and voltages on the dashboard")
                                             font.weight: 600
                                         }
                                         Label {
                                             Layout.fillWidth: true
-                                            text: !welcome.checks.amd ? qsTr("Only on AMD Ryzen for now.")
-                                                : !welcome.checks.pawnio ? qsTr("Needs PawnIO: winget install namazso.PawnIO")
-                                                : qsTr("Runs a small task as administrator from startup, which reads the temperature through PawnIO.")
+                                            text: !welcome.checks.pawnio ? qsTr("Needs PawnIO: winget install namazso.PawnIO")
+                                                : qsTr("Of the CPU and the GPU, Intel, AMD or NVIDIA. Runs a small task as administrator from startup with LibreHardwareMonitor's library, which only writes a file for the dashboard.")
                                             color: welcome.secondaryColor
                                             font.pixelSize: 11
                                         }
                                     }
                                     Pill {
-                                        visible: welcome.checks.amd === true
-                                        enabled: welcome.checks.pawnio === true && !welcome.checks.cpuTemp && !installCpuTemp.running
-                                        glyph: welcome.checks.cpuTemp ? "check" : "download"
-                                        label: welcome.checks.cpuTemp ? qsTr("Installed") : qsTr("Install")
-                                        onClicked: installCpuTemp.run()
+                                        enabled: welcome.checks.pawnio === true && !welcome.checks.sensors && !installSensors.running
+                                        glyph: welcome.checks.sensors ? "check" : "download"
+                                        label: welcome.checks.sensors ? qsTr("Installed") : welcome.checks.cpuTemp ? qsTr("Update") : qsTr("Install")
+                                        onClicked: installSensors.run()
                                     }
                                 }
 
@@ -1744,7 +2093,7 @@ Item {
 
                         // What changed
                         Page {
-                            index: 6
+                            index: 5
                             anchors.fill: parent
 
                             ColumnLayout {

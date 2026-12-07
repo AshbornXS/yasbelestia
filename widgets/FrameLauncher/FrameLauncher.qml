@@ -3,9 +3,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
+import Yasb.Common
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
+import "../FrameWelcome"
 
 // Caelestia's launcher: Quick Launch's search, with app icons, in a panel that grows up out of a bottom bar. A click
 // on the middle of the bar or Alt+Space opens it (a hover too, when set). Type to search: apps, / files, = maths,
@@ -18,10 +20,11 @@ Item {
     readonly property Theme theme: bar.theme
 
     // Every screen's bar has it; the hotkey opens the one under the pointer. Set "" to open it only by clicking
-    property string hotkey: "alt+space"
+    // Set in the welcome guide's settings
+    property string hotkey: ThemeSettings.launcherHotkey
     // Length of the stretch in the middle of the bar that opens it, in pixels; whether resting there opens it too
     property int zoneLength: 300
-    property bool openOnHover: false
+    property bool openOnHover: ThemeSettings.launcherOnHover
     property int iconSize: 28
     // The theme's actions after ":", run through matugen/apply.ps1
     property string themeScript: decodeURIComponent(Qt.resolvedUrl("../../matugen/apply.ps1").toString().replace("file:///", ""))
@@ -337,7 +340,7 @@ Item {
         }
     }
 
-    Window {
+    PopupWindow {
         id: panel
 
         property real reveal: 0
@@ -534,9 +537,8 @@ Item {
                     boundsBehavior: Flickable.StopAtBounds
                     model: launcher.actionMode ? actions : search.results
                     delegate: ResultRow {}
-                    ScrollBar.vertical: ScrollBar {
-                        visible: false
-                    }
+                    // Shows while the list scrolls or the pointer is on it
+                    ScrollBar.vertical: ScrollBar {}
                 }
             }
         }

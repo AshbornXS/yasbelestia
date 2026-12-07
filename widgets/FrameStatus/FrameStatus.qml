@@ -130,59 +130,112 @@ Item {
         }
     }
 
-    // A level from 0 to 100 to drag, with its icon (click to mute) and its value
+    // A level from 0 to 100 to drag or scroll, with its icon (click to mute) or an app's picture, and its value
     component Level: RowLayout {
         id: level
 
         required property int value
         required property bool muted
-        required property string glyph
+        property string glyph
+        property string image
+        property string name
+        // Smaller, with the name beside the icon, as each app's row
+        property bool compact: false
+        readonly property int button: compact ? 24 : 32
 
         signal moved(int value)
         signal iconClicked
 
-        Layout.preferredWidth: 260
-        spacing: 10
+        Layout.fillWidth: true
+        Layout.preferredWidth: 280
+        spacing: compact ? 8 : 10
 
-        Glyph {
-            text: level.glyph
-            color: level.muted ? statusIcons.tertiaryColor : statusIcons.textColor
+        // The icon, as a round button that mutes
+        Rectangle {
+            implicitWidth: level.button
+            implicitHeight: level.button
+            radius: level.button / 2
+            color: level.muted ? Qt.alpha(statusIcons.theme.colors.critical, 0.18)
+                : iconHover.hovered ? statusIcons.theme.colors.hover : "transparent"
+            Accessible.role: Accessible.Button
+            Accessible.name: level.muted ? qsTr("Unmute %1").arg(level.name) : qsTr("Mute %1").arg(level.name)
 
+            Glyph {
+                anchors.centerIn: parent
+                visible: level.image === ""
+                text: level.glyph
+                color: level.muted ? statusIcons.theme.colors.critical : statusIcons.textColor
+                font.pixelSize: 18
+            }
+            Image {
+                anchors.centerIn: parent
+                visible: level.image !== ""
+                width: level.compact ? 16 : 20
+                height: width
+                source: level.image
+                sourceSize: Qt.size(40, 40)
+                opacity: level.muted ? 0.4 : 1
+            }
+            HoverHandler {
+                id: iconHover
+
+                cursorShape: Qt.PointingHandCursor
+            }
             TapHandler {
                 onTapped: level.iconClicked()
             }
         }
 
+        Label {
+            Layout.preferredWidth: 80
+            visible: level.compact
+            text: level.name
+            color: statusIcons.secondaryColor
+            font.pixelSize: 11
+        }
+
         Item {
             Layout.fillWidth: true
-            implicitHeight: 18
+            implicitHeight: level.compact ? 18 : 24
+            Accessible.role: Accessible.Slider
+            Accessible.name: level.name
 
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
-                height: 6
-                radius: 3
+                height: (trackArea.pressed || trackArea.containsMouse ? 8 : 6) - (level.compact ? 2 : 0)
+                radius: height / 2
                 color: statusIcons.trackColor
 
+                Behavior on height {
+                    NumberAnimation { duration: 120 }
+                }
+
+                // Up to the knob's middle, so the two meet wherever the knob is
                 Rectangle {
-                    width: parent.width * level.value / 100
+                    width: Math.max(parent.height, knob.x + knob.width / 2)
                     height: parent.height
-                    radius: 3
+                    radius: height / 2
                     color: level.muted ? statusIcons.tertiaryColor : statusIcons.accentColor
                 }
             }
 
             Rectangle {
+                id: knob
+
                 anchors.verticalCenter: parent.verticalCenter
                 x: (parent.width - width) * level.value / 100
-                width: 14
-                height: 14
-                radius: 7
+                width: (trackArea.pressed ? 16 : 14) - (level.compact ? 4 : 0)
+                height: width
+                radius: width / 2
                 color: level.muted ? statusIcons.tertiaryColor : statusIcons.accentColor
             }
 
             MouseArea {
+                id: trackArea
+
                 anchors.fill: parent
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
 
                 function set(x: real) {
@@ -190,15 +243,109 @@ Item {
                 }
 
                 onPressed: mouse => set(mouse.x)
-                onPositionChanged: mouse => set(mouse.x)
+                onPositionChanged: mouse => {
+                    if (pressed)
+                        set(mouse.x)
+                }
+            }
+
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => level.moved(Math.max(0, Math.min(100, level.value + (event.angleDelta.y > 0 ? 2 : -2))))
             }
         }
 
         Label {
-            Layout.preferredWidth: 32
+            Layout.preferredWidth: 34
             horizontalAlignment: Text.AlignRight
-            text: level.value
+            text: level.value + "%"
             color: statusIcons.secondaryColor
+            font.pixelSize: 11
+        }
+    }
+
+    // The device in use, which opens the list of the others to pick from
+    component DevicePicker: ColumnLayout {
+        id: picker
+
+        required property var devices
+        required property string current
+        property bool open: false
+
+        signal picked(string id)
+
+        Layout.fillWidth: true
+        spacing: 2
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 34
+            radius: 10
+            color: pickerHover.hovered && picker.devices.length > 1 ? statusIcons.theme.colors.hover : "transparent"
+            Accessible.role: Accessible.ComboBox
+            Accessible.name: picker.current
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 8
+                spacing: 8
+
+                Label {
+                    Layout.fillWidth: true
+                    text: picker.current || qsTr("No device")
+                    color: statusIcons.secondaryColor
+                }
+                Glyph {
+                    visible: picker.devices.length > 1
+                    text: picker.open ? "expand_less" : "expand_more"
+                    color: statusIcons.secondaryColor
+                }
+            }
+            HoverHandler {
+                id: pickerHover
+
+                cursorShape: picker.devices.length > 1 ? Qt.PointingHandCursor : Qt.ArrowCursor
+            }
+            TapHandler {
+                enabled: picker.devices.length > 1
+                onTapped: picker.open = !picker.open
+            }
+        }
+
+        Repeater {
+            model: picker.open ? picker.devices : []
+
+            delegate: Row {
+                required property var modelData
+
+                Layout.leftMargin: 8
+                text: modelData.name
+                current: modelData.current
+                onClicked: {
+                    picker.picked(modelData.id)
+                    picker.open = false
+                }
+            }
+        }
+    }
+
+    // A rounded block of the panel, around a part such as the output or the microphone
+    component Section: Rectangle {
+        default property alias content: sectionColumn.data
+
+        Layout.fillWidth: true
+        implicitWidth: sectionColumn.implicitWidth + 20
+        implicitHeight: sectionColumn.implicitHeight + 20
+        radius: 14
+        color: Qt.alpha(statusIcons.textColor, 0.05)
+
+        ColumnLayout {
+            id: sectionColumn
+
+            anchors.fill: parent
+            anchors.margins: 10
+            spacing: 6
         }
     }
 
@@ -373,77 +520,134 @@ Item {
                     ColumnLayout {
                         spacing: 10
 
-                        Header {
-                            title: qsTr("Sound")
-                            subtitle: audio.deviceName
-                        }
+                        // apps isn't read until asked; read each time the panel opens
+                        Component.onCompleted: audio.refreshApps()
 
-                        Level {
-                            value: audio.volume
-                            muted: audio.muted
-                            glyph: statusIcons.volumeGlyph(audio.volume, audio.muted)
-                            onMoved: value => audio.setVolume(value)
-                            onIconClicked: audio.toggleMute()
-                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
 
-                        Label {
-                            Layout.topMargin: 4
-                            visible: audio.devices.length > 1
-                            text: qsTr("Output")
-                            color: statusIcons.tertiaryColor
-                            font.pixelSize: 11
-                        }
+                            Header {
+                                title: qsTr("Sound")
+                            }
+                            Glyph {
+                                text: "tune"
+                                color: soundSettingsHover.hovered ? statusIcons.accentColor : statusIcons.secondaryColor
+                                font.pixelSize: 18
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Sound settings")
 
-                        Repeater {
-                            model: audio.devices.length > 1 ? audio.devices : []
+                                HoverHandler {
+                                    id: soundSettingsHover
 
-                            delegate: Row {
-                                required property var modelData
-
-                                text: modelData.name
-                                current: modelData.current
-                                onClicked: audio.setDevice(modelData.id)
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+                                TapHandler {
+                                    onTapped: statusIcons.openSettings("sound")
+                                }
                             }
                         }
 
-                        Header {
-                            Layout.topMargin: 8
-                            visible: microphone.available
-                            title: qsTr("Microphone")
-                            subtitle: microphone.deviceName
-                        }
+                        // The output and the microphone in one block: each volume, then its device, which opens the others
+                        Section {
+                            Level {
+                                name: qsTr("Volume")
+                                value: audio.volume
+                                muted: audio.muted
+                                glyph: statusIcons.volumeGlyph(audio.volume, audio.muted)
+                                onMoved: value => audio.setVolume(value)
+                                onIconClicked: audio.toggleMute()
+                            }
+                            DevicePicker {
+                                devices: audio.devices
+                                current: audio.deviceName
+                                onPicked: id => audio.setDevice(id)
+                            }
 
-                        Level {
-                            visible: microphone.available
-                            value: microphone.volume
-                            muted: microphone.muted
-                            glyph: microphone.muted ? "mic_off" : "mic"
-                            onMoved: value => microphone.setVolume(value)
-                            onIconClicked: microphone.toggleMute()
-                        }
-
-                        Label {
-                            Layout.topMargin: 4
-                            visible: microphone.devices.length > 1
-                            text: qsTr("Input")
-                            color: statusIcons.tertiaryColor
-                            font.pixelSize: 11
-                        }
-
-                        Repeater {
-                            model: microphone.devices.length > 1 ? microphone.devices : []
-
-                            delegate: Row {
-                                required property var modelData
-
-                                text: modelData.name
-                                current: modelData.current
-                                onClicked: microphone.setDevice(modelData.id)
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 4
+                                Layout.bottomMargin: 4
+                                implicitHeight: 1
+                                visible: microphone.available
+                                color: Qt.alpha(statusIcons.textColor, 0.08)
+                            }
+                            Level {
+                                visible: microphone.available
+                                name: qsTr("Microphone")
+                                value: microphone.volume
+                                muted: microphone.muted
+                                glyph: microphone.muted ? "mic_off" : "mic"
+                                onMoved: value => microphone.setVolume(value)
+                                onIconClicked: microphone.toggleMute()
+                            }
+                            DevicePicker {
+                                visible: microphone.available
+                                devices: microphone.devices
+                                current: microphone.deviceName
+                                onPicked: id => microphone.setDevice(id)
                             }
                         }
 
-                        SettingsLink {
-                            page: "sound"
+                        // Each app playing sound, with its own volume, closed until its header is clicked
+                        RowLayout {
+                            id: appsHeader
+
+                            property bool open: false
+
+                            Layout.fillWidth: true
+                            Layout.topMargin: 2
+                            visible: audio.apps.length > 0
+                            spacing: 4
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Apps · %1").arg(audio.apps.length)
+                                color: appsHover.hovered ? statusIcons.textColor : statusIcons.tertiaryColor
+                                font.pixelSize: 11
+                            }
+                            Glyph {
+                                text: appsHeader.open ? "expand_less" : "expand_more"
+                                color: appsHover.hovered ? statusIcons.textColor : statusIcons.tertiaryColor
+                            }
+
+                            HoverHandler {
+                                id: appsHover
+
+                                cursorShape: Qt.PointingHandCursor
+                            }
+                            TapHandler {
+                                onTapped: appsHeader.open = !appsHeader.open
+                            }
+                        }
+                        Section {
+                            visible: appsHeader.open && audio.apps.length > 0
+
+                            Repeater {
+                                model: appsHeader.open ? audio.apps : []
+
+                                delegate: Level {
+                                    id: app
+
+                                    required property var modelData
+
+                                    compact: true
+                                    name: modelData.name
+                                    // apps isn't sent again after a change, so the row keeps its own
+                                    value: modelData.volume
+                                    muted: modelData.muted
+                                    image: modelData.icon
+                                    glyph: "music_note"
+                                    onMoved: value => {
+                                        app.value = value
+                                        audio.setAppVolume(app.modelData.key, value)
+                                    }
+                                    onIconClicked: {
+                                        app.muted = !app.muted
+                                        audio.setAppMuted(app.modelData.key, app.muted)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

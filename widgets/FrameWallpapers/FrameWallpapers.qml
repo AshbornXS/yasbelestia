@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Shapes
+import Yasb.Common
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
@@ -19,12 +20,13 @@ Item {
     required property BarBase bar
     readonly property Theme theme: bar.theme
 
-    property string hotkey: "alt+b"
+    // Set in the welcome guide's settings
+    property string hotkey: ThemeSettings.wallpapersHotkey
     // Where the wallpapers come from: "folders" (pictures), "wallpaperengine", or "auto" for Wallpaper Engine when it
     // is installed and folders otherwise
     property string source: ThemeSettings.wallpaperSource
-    // folders: the folders to show; none means your Pictures folder
-    property list<string> folders: []
+    // folders: the folders to show; none means your Pictures folder. The guide's settings pick one
+    property list<string> folders: ThemeSettings.wallpaperFolder !== "" ? [ThemeSettings.wallpaperFolder] : []
     // folders: transition before a wallpaper is set: circle, slide_top, diamond, split or "" for none
     property string animation: "circle"
     // wallpaperengine: where it is installed, and the playlist to show (every wallpaper until it exists)
@@ -326,7 +328,7 @@ Item {
         }
     }
 
-    Window {
+    PopupWindow {
         id: panel
 
         property real reveal: 0

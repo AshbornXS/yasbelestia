@@ -134,7 +134,7 @@ Item {
         // Windows' wallpaper, which the theme follows, is the primary monitor's
         if (monitor === 0) {
             recolour.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                "-File", themeScript, "-Image", items[choice].preview];
+                "-File", themeScript, "-Image", items[choice].preview, "-Scheme", ThemeSettings.scheme, "-Mode", ThemeSettings.schemeMode];
             recolour.run();
         }
         selected = Object.assign({}, selected, { ["Monitor" + monitor]: items[choice].folder });

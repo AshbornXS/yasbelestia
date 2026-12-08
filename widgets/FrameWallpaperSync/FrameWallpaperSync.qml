@@ -1,10 +1,11 @@
 import QtQuick
 import Yasb
 import Yasb.Bar
+import "../FrameWelcome"
 
 // Keeps the theme in the wallpaper's colours, like Caelestia's dynamic scheme: wallpaper-watch.ps1 reports Windows'
 // wallpaper (which Wallpaper Engine also sets, as a picture of what it shows) as soon as it changes, and this runs
-// matugen/apply.ps1 then. The script runs matugen with the scheme and mode picked in FrameUtilities (kept in matugen/scheme.txt),
+// matugen/apply.ps1 then. The script runs matugen with the scheme and mode picked in the guide's settings (kept by ThemeSettings),
 // which writes themes/matugen.qml and recolours tacky-borders.
 // It takes no room on the bar.
 Item {
@@ -46,7 +47,8 @@ Item {
     Process {
         id: generate
 
-        command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", sync.script]
+        command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", sync.script,
+            "-Scheme", ThemeSettings.scheme, "-Mode", ThemeSettings.schemeMode]
         onFailed: console.warn("matugen failed:", error)
     }
 }

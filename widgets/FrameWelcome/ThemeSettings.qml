@@ -16,6 +16,9 @@ QtObject {
     readonly property string oldFile: "%LOCALAPPDATA%/YASB/yasbelestia.json"
     readonly property string oldSettingsFile: "%LOCALAPPDATA%/YASB/yasbelestia-settings.json"
     readonly property string oldPinFile: "%LOCALAPPDATA%/YASB/yasbelestia-media-pin.txt"
+    // Earlier versions kept the scheme and mode in matugen/scheme.txt, in the theme's folder
+    readonly property string oldSchemeFile: decodeURIComponent(Qt.resolvedUrl("../../matugen/scheme.txt").toString()
+        .replace(/^file:\/\/\/(?=[A-Za-z]:)/, "").replace(/^file:/, ""))
 
     // metric or imperial
     property string units: "metric"
@@ -29,6 +32,9 @@ QtObject {
     property string wallpaperSource: "auto"
     // The folder the picker shows pictures from, "" for your Pictures folder
     property string wallpaperFolder: ""
+    // The Material You scheme and dark or light mode matugen draws the wallpaper's colours with
+    property string scheme: "scheme-smart"
+    property string schemeMode: "dark"
     // A taskbar under the workspaces
     property bool taskbar: false
     // The icons of the active workspace's windows in its pill, and whether empty workspaces show
@@ -58,7 +64,7 @@ QtObject {
     property string sessionHotkey: hotkeyDefaults.sessionHotkey
     property string dashboardHotkey: hotkeyDefaults.dashboardHotkey
 
-    readonly property list<string> keys: ["units", "clock", "recorder", "obsPassword", "wallpaperSource", "wallpaperFolder", "taskbar",
+    readonly property list<string> keys: ["units", "clock", "scheme", "schemeMode", "recorder", "obsPassword", "wallpaperSource", "wallpaperFolder", "taskbar",
         "workspaceIcons", "hideEmptyWorkspaces", "virtualDesktops", "komorebiWith", "launcherOnHover", "toastTimeout",
         "seenVersion", "resume", "mediaPinned", "launcherHotkey", "wallpapersHotkey", "sessionHotkey", "dashboardHotkey"]
 
@@ -84,12 +90,16 @@ QtObject {
 
     property Process removeOld: Process {
         command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-            "Remove-Item -LiteralPath \"$env:LOCALAPPDATA/YASB/yasbelestia.json\", \"$env:LOCALAPPDATA/YASB/yasbelestia-settings.json\", \"$env:LOCALAPPDATA/YASB/yasbelestia-media-pin.txt\", \"$env:LOCALAPPDATA/YASB/yasbelestia-holidays.json\" -ErrorAction SilentlyContinue; exit 0"]
+            "Remove-Item -LiteralPath \"$env:LOCALAPPDATA/YASB/yasbelestia.json\", \"$env:LOCALAPPDATA/YASB/yasbelestia-settings.json\", \"$env:LOCALAPPDATA/YASB/yasbelestia-media-pin.txt\", \"$env:LOCALAPPDATA/YASB/yasbelestia-holidays.json\", '"
+            + oldSchemeFile.replace(/'/g, "''") + "' -ErrorAction SilentlyContinue; exit 0"]
     }
 
     Component.onCompleted: {
+        const oldScheme = !FileStore.exists(oldSchemeFile) ? [] : FileStore.read(oldSchemeFile).trim().split(/\s+/)
         const moving = FileStore.exists(oldFile) || FileStore.exists(oldSettingsFile) || FileStore.exists(oldPinFile)
-        const saved = Object.assign(moving ? parse(oldSettingsFile) : {}, moving ? parse(oldFile) : {}, parse(file))
+            || oldScheme.length === 2
+        const saved = Object.assign(moving ? parse(oldSettingsFile) : {}, moving ? parse(oldFile) : {},
+            oldScheme.length === 2 ? { scheme: oldScheme[0], schemeMode: oldScheme[1] } : {}, parse(file))
         if (FileStore.exists(oldPinFile))
             saved.mediaPinned = FileStore.read(oldPinFile).trim() === "true"
         for (const key of keys) {

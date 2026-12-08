@@ -54,8 +54,6 @@ Item {
     property int changesSince: 0
     property var checks: ({})
     property bool taskbarAutoHide: false
-    property string scheme: "scheme-smart"
-    property string schemeMode: "dark"
     property string configText: ""
     // The row of "Where things are" the pictures show
     property int keyIndex: 0
@@ -185,11 +183,6 @@ Item {
         configText = FileStore.read(configFile).replace(/\r\n/g, "\n")
         check.run()
         runTaskbar("")
-        const [savedScheme, savedMode] = FileStore.read(Qt.resolvedUrl("../../matugen/scheme.txt")).trim().split(/\s+/)
-        if (savedScheme && savedMode) {
-            scheme = savedScheme
-            schemeMode = savedMode
-        }
         const screen = Qt.application.screens[0]
         guide.x = screen.virtualX + (screen.width - guide.width) / 2
         guide.y = screen.virtualY + (screen.height - guide.height) / 2
@@ -292,8 +285,8 @@ Item {
 
     // Draws the wallpaper's colours again with this Material You scheme and mode, through matugen/apply.ps1
     function applyScheme(newScheme: string, newMode: string) {
-        scheme = newScheme
-        schemeMode = newMode
+        ThemeSettings.set("scheme", newScheme)
+        ThemeSettings.set("schemeMode", newMode)
         applyTheme.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
             localPath(Qt.resolvedUrl("../../matugen/apply.ps1")), "-Scheme", newScheme, "-Mode", newMode]
         applyTheme.run()
@@ -1661,9 +1654,9 @@ Item {
                                                         implicitHeight: 28
                                                         restColor: welcome.fieldColor
                                                         label: modelData.name
-                                                        filled: welcome.scheme === modelData.id
+                                                        filled: ThemeSettings.scheme === modelData.id
                                                         enabled: !applyTheme.running && welcome.checks.matugen !== false
-                                                        onClicked: if (!filled) welcome.applyScheme(modelData.id, welcome.schemeMode)
+                                                        onClicked: if (!filled) welcome.applyScheme(modelData.id, ThemeSettings.schemeMode)
                                                     }
                                                 }
                                             }
@@ -1686,9 +1679,9 @@ Item {
                                                         restColor: welcome.fieldColor
                                                         glyph: modelData.glyph
                                                         label: modelData.name
-                                                        filled: welcome.schemeMode === modelData.id
+                                                        filled: ThemeSettings.schemeMode === modelData.id
                                                         enabled: !applyTheme.running && welcome.checks.matugen !== false
-                                                        onClicked: if (!filled) welcome.applyScheme(welcome.scheme, modelData.id)
+                                                        onClicked: if (!filled) welcome.applyScheme(ThemeSettings.scheme, modelData.id)
                                                     }
                                                 }
                                             }

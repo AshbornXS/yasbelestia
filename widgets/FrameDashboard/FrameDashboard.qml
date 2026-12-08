@@ -520,7 +520,7 @@ Item {
     property var sensors: ({})
     readonly property string sensorsFile: "%ProgramFiles%/yasbelestia/sensors.json"
     property bool sensorsInstalled: FileStore.exists(sensorsFile)
-    // The lowest and highest temperature of cpu and gpu since YASB started
+    // The lowest and highest temperature of cpu and gpu seen while the dashboard showed, since YASB started
     property var extremes: ({})
     // The processor's name, for when sensors.ps1 isn't installed; read once
     property string cpuName: ""
@@ -568,12 +568,11 @@ Item {
         }
     }
 
-    // sensors.ps1's readings, also while the dashboard is closed, so the lowest and highest temperatures cover the
-    // whole time YASB runs
+    // sensors.ps1's readings, only while the dashboard shows
     Timer {
         interval: 2000
         repeat: true
-        running: dashboard.sensorsInstalled
+        running: dashboard.sensorsInstalled && panel.visible
         triggeredOnStart: true
         onTriggered: {
             let reading = {}

@@ -56,6 +56,8 @@ Item {
         id: brightness
 
         window: osd.Window.window
+        // External monitors only at start: reading them every minute costs more than their own buttons' changes are worth
+        pollInterval: 0
     }
 
     // Changes made from the OSD itself don't need to reopen it

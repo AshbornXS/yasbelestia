@@ -1,15 +1,12 @@
 # Colours YASB (and tacky-borders) from the current Windows wallpaper with matugen.
-# FrameWallpaperSync runs it when the wallpaper changes; FrameUtilities runs it with -Scheme and -Mode to pick a new
-# Material You scheme, which is kept in scheme.txt next to this script for the next runs.
+# FrameWallpaperSync runs it when the wallpaper changes, and the guide's settings and the launcher when a new Material You
+# scheme or mode is picked; each passes -Scheme and -Mode, which the theme's settings keep.
 # FrameWallpapers passes -Image, the picked wallpaper's preview, to recolour at once instead of waiting the ~6 s
 # Wallpaper Engine takes to update Windows' wallpaper (which then recolours again from the real picture).
-param([string]$Scheme, [string]$Mode, [string]$Image)
+param([string]$Scheme = 'scheme-smart', [string]$Mode = 'dark', [string]$Image)
 
-$prefs = Join-Path $PSScriptRoot 'scheme.txt'
-if ($Scheme -and $Mode) { "$Scheme $Mode" | Set-Content -LiteralPath $prefs -Encoding ascii }
-$saved = (Get-Content -LiteralPath $prefs -ErrorAction SilentlyContinue | Select-Object -First 1) -split ' '
-$s = if ($saved.Count -ge 2 -and $saved[0]) { $saved[0] } else { 'scheme-smart' }
-$m = if ($saved.Count -ge 2 -and $saved[1]) { $saved[1] } else { 'dark' }
+$s = $Scheme
+$m = $Mode
 
 $wallpaper = if ($Image) { $Image } else { (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper }
 if (-not $wallpaper) { Write-Error 'No wallpaper set'; exit 1 }

@@ -109,7 +109,7 @@ desktops without a window manager, the app bar, opening the launcher on hover, h
 what komorebi starts with (whkd, masir, komorebi-bar), the screens the frame is on, YASB's update check and the
 taskbar's auto-hide and the shortcuts), shows where things are and offers the extras.
 After an update it shows what changed instead. The bar menu opens the guide, its settings and the changes again.
-The settings, notes, tasks and what the theme remembers are kept in YASB's data folder,
+The settings (the colour scheme included), notes, tasks and what the theme remembers are kept in YASB's data folder,
 `%LOCALAPPDATA%\YASB\data`, so updates of the theme keep them.
 
 The version is `version` in [manifest.json](manifest.json) and the notes are in [changelog.json](changelog.json): for a
@@ -167,7 +167,7 @@ sets it to a picture of what it shows) and runs [matugen/apply.ps1](matugen/appl
 | `tacky-colors.template` | komorebi's `border_colours` (saved and applied live) and the colour lines of `~\.config\tacky-borders\config.yaml` |
 
 Edit the templates, not their output. The scheme variant and dark/light mode are picked in the guide's settings and
-kept in `matugen/scheme.txt`. To colour more apps, add a `matugen/local.ps1`; `apply.ps1` runs it with matugen's
+kept with the other settings. To colour more apps, add a `matugen/local.ps1`; `apply.ps1` runs it with matugen's
 path, the picture, the mode and the scheme, and git ignores it.
 
 ## 🗂️ Layout

@@ -33,8 +33,6 @@ Item {
         { id: "scheme-vibrant", name: "Vibrant" }, { id: "scheme-expressive", name: "Expressive" },
         { id: "scheme-fidelity", name: "Fidelity" }, { id: "scheme-monochrome", name: "Mono" }
     ]
-    property string scheme: "scheme-smart"
-    property string mode: "dark"
     readonly property bool actionMode: field.text.startsWith(":")
     property int panelWidth: 480
     property int rowHeight: 40
@@ -115,15 +113,6 @@ Item {
         onTapped: launcher.toggle()
     }
 
-    // Reads the scheme and mode the utilities panel saved
-    function readScheme() {
-        const [savedScheme, savedMode] = FileStore.read(Qt.resolvedUrl("../../matugen/scheme.txt")).trim().split(/\s+/)
-        if (savedScheme && savedMode) {
-            scheme = savedScheme
-            mode = savedMode
-        }
-    }
-
     Process {
         id: applyTheme
 
@@ -137,14 +126,14 @@ Item {
 
     function listActions() {
         const query = field.text.slice(1).trim().toLowerCase()
-        const all = launcher.schemes.map(s => ({ title: qsTr("%1 scheme").arg(s.name),
-                description: s.id === launcher.scheme ? qsTr("Current colour scheme") : qsTr("Colours from the wallpaper"),
-                iconText: "palette", scheme: s.id, mode: launcher.mode }))
+        const all = ThemeSettings.schemes.map(s => ({ title: qsTr("%1 scheme").arg(s.name),
+                description: s.id === ThemeSettings.scheme ? qsTr("Current colour scheme") : qsTr("Colours from the wallpaper"),
+                iconText: "palette", scheme: s.id, mode: ThemeSettings.schemeMode }))
             .concat([
-                { title: qsTr("Dark mode"), description: launcher.mode === "dark" ? qsTr("Current mode") : "",
-                    iconText: "dark_mode", scheme: launcher.scheme, mode: "dark" },
-                { title: qsTr("Light mode"), description: launcher.mode === "light" ? qsTr("Current mode") : "",
-                    iconText: "light_mode", scheme: launcher.scheme, mode: "light" }
+                { title: qsTr("Dark mode"), description: ThemeSettings.schemeMode === "dark" ? qsTr("Current mode") : "",
+                    iconText: "dark_mode", scheme: ThemeSettings.scheme, mode: "dark" },
+                { title: qsTr("Light mode"), description: ThemeSettings.schemeMode === "light" ? qsTr("Current mode") : "",
+                    iconText: "light_mode", scheme: ThemeSettings.scheme, mode: "light" }
             ])
         actions.clear()
         for (const action of all.filter(a => a.title.toLowerCase().includes(query)))
@@ -160,8 +149,8 @@ Item {
         const action = actions.get(index)
         if (!action)
             return
-        scheme = action.scheme
-        mode = action.mode
+        ThemeSettings.set("scheme", action.scheme)
+        ThemeSettings.set("schemeMode", action.mode)
         applyTheme.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
             "-File", themeScript, "-Scheme", action.scheme, "-Mode", action.mode]
         applyTheme.run()
@@ -180,7 +169,6 @@ Item {
         panel.framesUntilHidden = 0
         field.text = ""
         search.search("")
-        readScheme()
         list.currentIndex = 0
         panel.place()
         panel.show()

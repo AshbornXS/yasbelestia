@@ -2,16 +2,18 @@ pragma Singleton
 
 import QtQuick
 import Yasb
+import Yasb.Common
 
 // Public holidays of the country in Windows' regional format, for the calendars, from Nager.Date (date.nager.at):
-// only the country's code and the year are sent. Each year is fetched once and kept in %LOCALAPPDATA%\YASB. Only the
+// only the country's code and the year are sent. Each year is fetched once and kept in the theme's data folder. Only the
 // ones for the whole country; Nager.Date has regional ones for a few countries only
 QtObject {
     id: holidays
 
     // "pt_BR" is BR
     readonly property string country: (Qt.locale().name.split("_")[1] ?? "").toUpperCase()
-    readonly property string file: "%LOCALAPPDATA%/YASB/yasbelestia-holidays.json"
+    readonly property DataFolder dataFolder: DataFolder {}
+    readonly property string file: dataFolder.file("holidays.json")
     // Each holiday's name by its date, "yyyy-MM-dd", for the years read
     property var names: ({})
     // The years asked for, so each is read once

@@ -9,7 +9,7 @@ import Yasb.Themes
 import "../../layouts"
 
 // Notes and tasks in a panel that grows out of the right end of the top bar while the pointer rests there. They are
-// kept by NotesStore and TodoStore, from the amnweb.notes and amnweb.todo addons, in those addons' files, so their own widgets show the same ones, and the Todo store's
+// kept by NotesStore and TodoStore, from the amnweb.notes and amnweb.todo addons, in the theme's data folder, and the Todo store's
 // reminders toast tasks due today or tomorrow once a day. Clicking in the panel keeps it open for typing; Escape or a
 // click elsewhere closes it.
 Item {
@@ -55,7 +55,26 @@ Item {
     implicitWidth: hoverLength
     implicitHeight: bar.height
 
+    // Earlier versions kept the notes and tasks in the amnweb.notes and amnweb.todo files straight in %LOCALAPPDATA%\YASB;
+    // they move to the theme's data folder once
+    readonly property var oldFiles: [["%LOCALAPPDATA%/YASB/amnweb.notes.json", NotesStore.defaultPath],
+        ["%LOCALAPPDATA%/YASB/amnweb.todo.json", TodoStore.defaultPath]]
+
+    Process {
+        id: removeOld
+    }
+
     Component.onCompleted: {
+        const moved = []
+        for (const [old, now] of oldFiles) {
+            if (now !== "" && FileStore.exists(old) && !FileStore.exists(now) && FileStore.write(now, FileStore.read(old)))
+                moved.push(FileStore.resolve(old))
+        }
+        if (moved.length > 0) {
+            removeOld.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Remove-Item -LiteralPath "
+                + moved.map(path => `'${path.replace(/'/g, "''")}'`).join(", ") + " -ErrorAction SilentlyContinue; exit 0"]
+            removeOld.run()
+        }
         NotesStore.use("")
         TodoStore.use("")
     }

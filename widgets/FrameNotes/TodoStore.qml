@@ -1,15 +1,17 @@
 pragma Singleton
 
-// From the amnweb.todo addon (MIT, github.com/amnweb/yasb-addons), unchanged, so its widget shares the same file
+// From the amnweb.todo addon (MIT, github.com/amnweb/yasb-addons), unchanged
 
 // Tasks shared by every Todo widget on every bar, saved as JSON with FileStore.
 import QtQuick
 import Yasb
+import Yasb.Common
 
 QtObject {
     id: store
 
-    readonly property string defaultPath: "%LOCALAPPDATA%\\YASB\\amnweb.todo.json"
+    readonly property DataFolder dataFolder: DataFolder {}
+    readonly property string defaultPath: dataFolder.file("todo.json")
     readonly property int saveDelay: 500
     readonly property var groups: ["overdue", "today", "upcoming", "none"]
 

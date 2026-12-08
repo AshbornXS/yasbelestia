@@ -109,8 +109,8 @@ desktops without a window manager, the app bar, opening the launcher on hover, h
 what komorebi starts with (whkd, masir, komorebi-bar), the screens the frame is on, YASB's update check and the
 taskbar's auto-hide and the shortcuts), shows where things are and offers the extras.
 After an update it shows what changed instead. The bar menu opens the guide, its settings and the changes again.
-The settings and what the theme remembers are kept in `%LOCALAPPDATA%\YASB\yasbelestia.json`, so updates of the
-theme keep them.
+The settings, notes, tasks and what the theme remembers are kept in YASB's data folder,
+`%LOCALAPPDATA%\YASB\data`, so updates of the theme keep them.
 
 The version is `version` in [manifest.json](manifest.json) and the notes are in [changelog.json](changelog.json): for a
 new release, raise the one and add an entry to the other.

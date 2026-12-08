@@ -4,13 +4,14 @@ param(
     [ValidateSet('usage', 'history', 'status')]
     [string]$Operation,
     [int]$Interval = 120000,
-    [string]$Refresh = 'cached'
+    [string]$Refresh = 'cached',
+    # The folder usage and history keep their cache in, in the widget's data folder
+    [string]$CacheHome
 )
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $claudeHome = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }
-$cacheHome = Join-Path $env:LOCALAPPDATA 'YASB\ClaudeUsage'
 $usageUrl = 'https://api.anthropic.com/api/oauth/usage'
 $statusUrl = 'https://status.claude.com/api/v2/status.json'
 $invariant = [Globalization.CultureInfo]::InvariantCulture

@@ -1,15 +1,17 @@
 pragma Singleton
 
-// From the amnweb.notes addon (MIT, github.com/amnweb/yasb-addons), unchanged, so its widget shares the same file
+// From the amnweb.notes addon (MIT, github.com/amnweb/yasb-addons), unchanged
 
 // Notes shared by every Notes widget on every bar, saved as JSON with FileStore.
 import QtQuick
 import Yasb
+import Yasb.Common
 
 QtObject {
     id: store
 
-    readonly property string defaultPath: "%LOCALAPPDATA%\\YASB\\amnweb.notes.json"
+    readonly property DataFolder dataFolder: DataFolder {}
+    readonly property string defaultPath: dataFolder.file("notes.json")
     readonly property int saveDelay: 500
 
     // Rows: uid, text, created, updated, pinned. Pinned first, then newest first

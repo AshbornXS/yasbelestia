@@ -15,7 +15,7 @@ import Yasb.Themes
 // everything is and offers the extras; after an update it shows what changed since the version last seen. Each page
 // has a picture on the left: a small screen with the frame whose panels grow out of it, and the real panel beside it.
 // The version is the one in manifest.json, the notes are in changelog.json, and what was seen is kept in
-// %LOCALAPPDATA%\YASB\yasbelestia.json, by ThemeSettings. It shows on the main screen only; the bar menu opens it again.
+// the theme's data folder, by ThemeSettings. It shows on the main screen only; the bar menu opens it again.
 Item {
     id: welcome
 

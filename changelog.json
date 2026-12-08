@@ -22,7 +22,8 @@
       "The weather page changes its place from a pencil beside it",
       "The calendars mark the public holidays of your country, from Windows' region, with their names",
       "The guide's settings change the theme's shortcuts, recorded by pressing the keys, and can give the dashboard one",
-      "The colour scheme and dark or light mode moved from the utilities panel to the guide's settings, where they apply as soon as they're picked"
+      "The colour scheme and dark or light mode moved from the utilities panel to the guide's settings, where they apply as soon as they're picked",
+      "Settings, notes, tasks and cached data move to YASB's data folder for the theme, %LOCALAPPDATA%\\YASB\\data"
     ]
   },
   {

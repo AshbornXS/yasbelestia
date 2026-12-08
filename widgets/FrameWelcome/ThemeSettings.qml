@@ -2,15 +2,18 @@ pragma Singleton
 
 import QtQuick
 import Yasb
+import Yasb.Common
 
 // The theme's settings, picked in the welcome guide and read by the widgets as their defaults, and what it remembers,
-// all kept in %LOCALAPPDATA%\YASB\yasbelestia.json so an update of the theme doesn't reset them. The weather's place
-// is kept by YASB's weather service instead.
+// all kept in settings.json in the theme's data folder (%LOCALAPPDATA%\YASB\data) so an update of the theme doesn't
+// reset them. The weather's place is kept by YASB's weather service instead.
 QtObject {
     id: settings
 
-    readonly property string file: "%LOCALAPPDATA%/YASB/yasbelestia.json"
-    // Earlier versions kept the settings and the small player's pin in files of their own; they move in here
+    readonly property DataFolder dataFolder: DataFolder {}
+    readonly property string file: dataFolder.file("settings.json")
+    // Earlier versions kept the settings straight in %LOCALAPPDATA%\YASB, the oldest in two files; they move in here
+    readonly property string oldFile: "%LOCALAPPDATA%/YASB/yasbelestia.json"
     readonly property string oldSettingsFile: "%LOCALAPPDATA%/YASB/yasbelestia-settings.json"
     readonly property string oldPinFile: "%LOCALAPPDATA%/YASB/yasbelestia-media-pin.txt"
 
@@ -81,21 +84,23 @@ QtObject {
 
     property Process removeOld: Process {
         command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-            "Remove-Item -LiteralPath \"$env:LOCALAPPDATA/YASB/yasbelestia-settings.json\", \"$env:LOCALAPPDATA/YASB/yasbelestia-media-pin.txt\" -ErrorAction SilentlyContinue"]
+            "Remove-Item -LiteralPath \"$env:LOCALAPPDATA/YASB/yasbelestia.json\", \"$env:LOCALAPPDATA/YASB/yasbelestia-settings.json\", \"$env:LOCALAPPDATA/YASB/yasbelestia-media-pin.txt\", \"$env:LOCALAPPDATA/YASB/yasbelestia-holidays.json\" -ErrorAction SilentlyContinue; exit 0"]
     }
 
     Component.onCompleted: {
-        const moving = FileStore.exists(oldSettingsFile) || FileStore.exists(oldPinFile)
-        const saved = Object.assign(moving ? parse(oldSettingsFile) : {}, parse(file))
+        const moving = FileStore.exists(oldFile) || FileStore.exists(oldSettingsFile) || FileStore.exists(oldPinFile)
+        const saved = Object.assign(moving ? parse(oldSettingsFile) : {}, moving ? parse(oldFile) : {}, parse(file))
         if (FileStore.exists(oldPinFile))
             saved.mediaPinned = FileStore.read(oldPinFile).trim() === "true"
         for (const key of keys) {
             if (typeof saved[key] === typeof this[key])
                 this[key] = saved[key]
         }
-        if (moving) {
+        // Written to the new file first, so the old ones go only once it holds them
+        if (moving && file !== "") {
             set("resume", resume)
-            removeOld.run()
+            if (FileStore.exists(file))
+                removeOld.run()
         }
     }
 }

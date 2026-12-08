@@ -470,12 +470,17 @@ Item {
             output.trim()] ?? qsTr("No tiling")
     }
 
+    // Where the theme keeps the files it fetches: %LOCALAPPDATA%\YASB\data, in this widget's folder
+    DataFolder {
+        id: dataFolder
+    }
+
     Process {
         id: claudeUsage
 
         command: [(Environment.value("SystemRoot") || "C:/Windows") + "/System32/WindowsPowerShell/v1.0/powershell.exe",
             "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", dashboard.claudeScript,
-            "usage", "300000", "cached"]
+            "usage", "300000", "cached", "-CacheHome", dataFolder.file("claude-usage")]
         format: "json"
         interval: 300000
         timeout: 25000

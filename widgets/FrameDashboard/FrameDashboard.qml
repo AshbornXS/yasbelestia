@@ -444,8 +444,10 @@ Item {
     readonly property string claudeScript: decodeURIComponent(Qt.resolvedUrl("claude-usage.ps1")
         .toString().replace(/^file:\/\/\/(?=[A-Za-z]:)/, "").replace(/^file:/, ""))
     readonly property var claudeLimits: (claudeUsage.data?.limits ?? []).map(limit => ({
-        name: limit.key === "five_hour" ? qsTr("5 hours") : limit.key === "seven_day" ? qsTr("7 days") : limit.name,
-        percent: limit.percent ?? 0,
+        name: limit.kind === "session" ? qsTr("5 hours") : limit.kind === "weekly_all" ? qsTr("7 days")
+            : limit.scope || String(limit.kind ?? "").replace(/_/g, " "),
+        // Reset since the last check: how much is used now isn't known yet
+        percent: limit.resetsAt > 0 && limit.resetsAt <= now.getTime() ? 0 : limit.percent ?? 0,
         resetsAt: limit.resetsAt ?? 0
     }))
 

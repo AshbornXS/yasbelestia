@@ -1,9 +1,9 @@
-# From the amnweb.claudeusage addon (MIT, github.com/amnweb/yasb-addons), unchanged
+# From the amnweb.claudeusage addon, version 3 (MIT, github.com/amnweb/yasb-addons), unchanged
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('usage', 'history', 'status')]
     [string]$Operation,
-    [int]$Interval = 120000,
+    [int]$Interval = 300000,
     [string]$Refresh = 'cached',
     # The folder usage and history keep their cache in, in the widget's data folder
     [string]$CacheHome
@@ -15,6 +15,7 @@ $claudeHome = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join
 $usageUrl = 'https://api.anthropic.com/api/oauth/usage'
 $statusUrl = 'https://status.claude.com/api/v2/status.json'
 $invariant = [Globalization.CultureInfo]::InvariantCulture
+$replyId = [regex]'"message":\{.*?"id":"([^"]+)"'
 
 function Read-Record($Path) {
     try { ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($Path)) }
@@ -49,46 +50,63 @@ function Read-Date($Value) {
     }
 }
 
-function Convert-Limit($Entry, $Key, $Name) {
-    if ($null -eq $Entry) { return }
-    $percent = $Entry.utilization
-    if ($null -eq $percent) { $percent = $Entry.percent }
-    if ($percent -isnot [ValueType] -or $percent -is [bool]) { return }
+function Convert-Limit($Entry) {
     $reset = Read-Date $Entry.resets_at
+    $scope = if ($Entry.scope.model.display_name) { $Entry.scope.model.display_name } else { $Entry.scope.surface.display_name }
     @{
-        key = $Key
-        name = $Name
-        percent = $percent
+        kind = [string]$Entry.kind
+        scope = [string]$scope
+        percent = $Entry.percent
+        severity = [string]$Entry.severity
+        active = $Entry.is_active -eq $true
         resetsAt = if ($reset) { $reset.ToUnixTimeMilliseconds() } else { 0 }
+    }
+}
+
+function Convert-Credits($Extra, $Severity) {
+    if (-not $Extra.is_enabled -or $null -eq $Extra.utilization) { return }
+    $places = if ($null -ne $Extra.decimal_places) { $Extra.decimal_places } else { 2 }
+    @{
+        percent = $Extra.utilization
+        severity = [string]$Severity
+        used = $Extra.used_credits / [Math]::Pow(10, $places)
+        limit = $Extra.monthly_limit / [Math]::Pow(10, $places)
+        currency = [string]$Extra.currency
     }
 }
 
 function Get-Usage {
     $auth = (Read-Record (Join-Path $claudeHome '.credentials.json')).claudeAiOauth
     if ($auth.accessToken -isnot [string] -or -not $auth.accessToken.Trim()) {
-        return @{ signedIn = $false; error = 'Sign in to Claude Code to see usage limits. Local token history is still available.' }
+        return @{ signedIn = $false }
     }
 
     $path = Join-Path $cacheHome 'limits.json'
     $cached = Read-Record $path
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    $renew = "Claude Code's sign-in has expired. Open Claude Code to renew it."
     $result = @{
         signedIn = $true
         expiresAt = if ($auth.expiresAt -is [ValueType] -and $auth.expiresAt -isnot [bool]) { [long]$auth.expiresAt } else { 0 }
-        limits = if ($cached.limits) { @($cached.limits) } else { @() }
-        fetchedAt = [long]$cached.fetchedAt
-        error = ''
+        limits = if ($cached.version -eq 2) { @($cached.limits) } else { @() }
+        credits = $cached.credits
+        fetchedAt = if ($cached.version -eq 2) { [long]$cached.fetchedAt } else { 0 }
+        # Why the last check failed: refused, unreachable or an HTTP status
+        failure = if ($cached.version -eq 2) { [string]$cached.failure } else { '' }
     }
     # Keep limits an array even when PowerShell unwraps a single result.
     $result.limits = @($result.limits | Where-Object { $null -ne $_ })
     if ($result.expiresAt -gt 0 -and $result.expiresAt -le $now) {
         $result.expired = $true
-        $result.error = $renew
         return $result
     }
     $age = $now - $result.fetchedAt
     if ($Refresh -ne 'force' -and $age -ge 0 -and $age -lt $Interval) { return $result }
+    # Anthropic refuses requests that come too often without saying how long to wait, so wait longer each time, up to 4 times
+    $refusals = [int]$cached.refusals
+    $waited = $now - [long]$cached.refusedAt
+    if ($Refresh -ne 'force' -and $refusals -and $waited -ge 0 -and $waited -lt $Interval * [Math]::Pow(2, [Math]::Min($refusals, 2))) {
+        return $result
+    }
 
     try {
         $reply = Get-ApiJson $usageUrl @{
@@ -98,27 +116,28 @@ function Get-Usage {
         if ($reply -isnot [PSCustomObject]) { throw 'Expected a usage object.' }
     } catch {
         $code = [int]$_.Exception.Response.StatusCode
-        $result.error = switch ($code) {
-            401 { $result.expired = $true; $renew }
-            429 { 'Anthropic is rate limiting usage requests. Showing the last available limits.' }
-            0 { 'Could not read usage from Anthropic.' }
-            default { "Anthropic returned HTTP $code." }
+        if ($code -eq 401) {
+            $result.expired = $true
+        } else {
+            $result.failure = switch ($code) { 429 { 'refused' } 0 { 'unreachable' } default { "HTTP $code" } }
+            $refused = $code -eq 429
+            if ($result.limits) {
+                Save-Record $path @{
+                    version = 2; limits = $result.limits; credits = $result.credits; fetchedAt = $result.fetchedAt
+                    failure = $result.failure
+                    refusals = if ($refused) { $refusals + 1 } else { 0 }
+                    refusedAt = if ($refused) { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() } else { 0 }
+                }
+            }
         }
         return $result
     }
 
-    $result.limits = @(
-        Convert-Limit $reply.five_hour 'five_hour' '5-hour'
-        Convert-Limit $reply.seven_day 'seven_day' '7-day'
-        foreach ($limit in $reply.limits) {
-            $name = $limit.scope.model.display_name
-            if ($limit.kind -eq 'weekly_scoped' -and $name -is [string] -and $name) {
-                Convert-Limit $limit 'model' $name
-            }
-        }
-    )
+    $result.failure = ''
+    $result.limits = @($reply.limits | Where-Object { $null -ne $_.percent } | ForEach-Object { Convert-Limit $_ })
+    $result.credits = Convert-Credits $reply.extra_usage $reply.spend.severity
     $result.fetchedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    Save-Record $path @{ limits = $result.limits; fetchedAt = $result.fetchedAt }
+    Save-Record $path @{ version = 2; limits = $result.limits; credits = $result.credits; fetchedAt = $result.fetchedAt }
     $result
 }
 
@@ -128,16 +147,34 @@ function Add-Counts($Map, $Key, $Counts) {
     for ($index = 0; $index -lt 4; $index++) { $target[$index] += $Counts[$index] }
 }
 
-function Read-HistoryLog($Path, $Cutoff) {
+function Read-HistoryLog($Path, $Cutoff, $Others) {
     $groups = @{}
+    $ids = [Collections.Generic.List[string]]::new()
     $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
     $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
     $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+    $id = ''
+    $reply = ''
     try {
-        while ($null -ne ($line = $reader.ReadLine())) {
-            if ($line -notmatch '"usage"\s*:') { continue }
+        # Claude Code writes a reply on several lines, one after another, each with the usage of the whole reply
+        do {
+            $line = $reader.ReadLine()
+            $next = ''
+            if ($null -ne $line) {
+                if (-not $line.Contains('"usage":')) { continue }
+                $match = $replyId.Match($line)
+                if (-not $match.Success) { continue }
+                $next = $match.Groups[1].Value
+                if ($next -eq $id) { $reply = $line; continue }
+            }
+            $done = $reply
+            $doneId = $id
+            $id = $next
+            $reply = $line
+            # A forked session starts with a copy of the replies of the session it came from
+            if (-not $done -or $Others.Contains($doneId)) { continue }
             try {
-                $entry = ConvertFrom-Json -InputObject $line
+                $entry = ConvertFrom-Json -InputObject $done
                 $counts = $entry.message.usage
                 if (-not $counts) { continue }
                 $stamp = Read-Date $entry.timestamp
@@ -147,6 +184,7 @@ function Read-HistoryLog($Path, $Cutoff) {
                 if (-not ($values[0] -or $values[1] -or $values[2] -or $values[3])) { continue }
             } catch { continue }
 
+            $ids.Add($doneId)
             $hour = $stamp.LocalDateTime.ToString('yyyy-MM-ddTHH', $invariant)
             $model = if ($entry.message.model -is [string] -and $entry.message.model) { $entry.message.model } else { 'unknown' }
             if ($counts.speed -eq 'fast') { $model += '[fast]' }
@@ -158,59 +196,76 @@ function Read-HistoryLog($Path, $Cutoff) {
             $group = $groups[$key]
             $group.last = [Math]::Max([long]$group.last, $stamp.ToUnixTimeMilliseconds())
             for ($index = 0; $index -lt 4; $index++) { $group.counts[$index] += $values[$index] }
-        }
+        } while ($null -ne $line)
     } finally { $reader.Dispose() }
-    $groups.Values
+    @{ rows = @($groups.Values); ids = $ids -join ' ' }
 }
 
 function Get-History {
     $now = [DateTime]::Today
     $today = $now.ToString('yyyy-MM-dd', $invariant)
     $cutoff = $now.AddDays(-400)
-    $sessionCutoff = $now.AddDays(-14).ToString('yyyy-MM-ddTHH', $invariant)
     $path = Join-Path $cacheHome 'token-history.json'
     $cache = Read-Record $path
+    $oldest = $cutoff.ToString('yyyy-MM-ddTHH', $invariant)
     $known = @{}
-    if ($cache.version -eq 5) {
-        foreach ($record in $cache.files) { $known[$record.path] = $record }
+    $counted = @{}
+    if ($cache.version -eq 6) {
+        foreach ($record in $cache.files) {
+            $known[$record.path] = $record
+            $counted[$record.path] = $record.ids
+        }
     }
-    $files = [Collections.Generic.List[object]]::new()
+    $records = [Collections.Generic.List[object]]::new()
     $days = @{}
     $hours = @{}
     $latest = $null
     $changed = $false
     $projects = Join-Path $claudeHome 'projects'
-    foreach ($log in (Get-ChildItem -LiteralPath $projects -Filter '*.jsonl' -File -Recurse -ErrorAction SilentlyContinue)) {
+    $logs = Get-ChildItem -LiteralPath $projects -Filter '*.jsonl' -File -Recurse -ErrorAction SilentlyContinue
+    foreach ($log in ($logs | Sort-Object CreationTimeUtc)) {
         if ($log.LastWriteTime -lt $cutoff) { continue }
         $stamp = $log.LastWriteTimeUtc.Ticks
         $record = $known[$log.FullName]
         if (-not $record -or $record.stamp -ne $stamp -or $record.size -ne $log.Length) {
-            try { $rows = @(Read-HistoryLog $log.FullName $cutoff) }
+            $others = [Collections.Generic.HashSet[string]]::new()
+            foreach ($other in $counted.Keys) {
+                if ($other -ne $log.FullName -and $counted[$other]) { $others.UnionWith([string[]]$counted[$other].Split(' ')) }
+            }
+            try { $read = Read-HistoryLog $log.FullName $cutoff $others }
             catch [IO.IOException] { continue }
             catch [UnauthorizedAccessException] { continue }
-            $record = @{ path = $log.FullName; stamp = $stamp; size = $log.Length; rows = $rows }
+            $record = @{ path = $log.FullName; stamp = $stamp; size = $log.Length; rows = $read.rows; ids = $read.ids }
+            $counted[$log.FullName] = $read.ids
             $changed = $true
         }
-        $files.Add($record)
+        $known.Remove($log.FullName)
+        $records.Add($record)
+    }
+    # Claude Code deletes its logs after 30 days; what they counted stays
+    foreach ($record in $known.Values) {
+        if (@($record.rows | Where-Object { $_.hour -ge $oldest })) { $records.Add($record) } else { $changed = $true }
+    }
+    foreach ($record in $records) {
         foreach ($row in $record.rows) {
             $day = $row.hour.Substring(0, 10)
             if (-not $days.ContainsKey($day)) { $days[$day] = @{} }
             Add-Counts $days[$day] $row.model $row.counts
-            if ($day -eq $today) { Add-Counts $hours $row.hour $row.counts }
+            if ($day -eq $today) {
+                if (-not $hours.ContainsKey($row.hour)) { $hours[$row.hour] = @{} }
+                Add-Counts $hours[$row.hour] $row.model $row.counts
+            }
             if (-not $latest -or $row.last -gt $latest.last) { $latest = $row }
         }
     }
-    if ($changed -or $files.Count -ne $known.Count) {
-        Save-Record $path @{ version = 5; files = $files.ToArray() }
-    }
+    if ($changed) { Save-Record $path @{ version = 6; files = $records.ToArray() } }
 
-    $session = @{ models = @{}; hours = @{} }
+    $session = @{ models = @{} }
     if ($latest) {
-        foreach ($record in $files) {
+        foreach ($record in $records) {
             foreach ($row in $record.rows) {
                 if ($row.session -ne $latest.session) { continue }
                 Add-Counts $session.models $row.model $row.counts
-                if ($row.hour -ge $sessionCutoff) { Add-Counts $session.hours $row.hour $row.counts }
             }
         }
     }

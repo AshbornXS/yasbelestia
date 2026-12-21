@@ -1,10 +1,10 @@
 pragma Singleton
-// From the amnweb.pomodoro addon (MIT, github.com/amnweb/yasb-addons), unchanged: FrameUtilities attaches to it
+// From the amnweb.pomodoro addon, version 4 (MIT, github.com/amnweb/yasb-addons), unchanged: FrameUtilities attaches to it
 // with its settings and shows it in a card
 
-import QtCore as Core
 import QtQuick
 import Yasb
+import Yasb.Common
 
 // The one timer every bar's Pomodoro shows. YASB keeps it until it restarts, so edits here apply after a restart
 QtObject {
@@ -33,8 +33,13 @@ QtObject {
     // A part ended, after the toast and sound; each bar shows it on its own
     signal ended(string phase, string next)
 
-    // The state, kept beside this file so it carries on through restarts
-    component State: Core.Settings {
+    // The state, saved with FileStore in the data folder so it carries on through restarts and addon updates
+    readonly property DataFolder dataFolder: DataFolder {}
+    readonly property string file: dataFolder.file("state.json")
+
+    component State: QtObject {
+        id: state
+
         property string phase: "focus"
         property bool running: false
         property real endsAt: 0
@@ -45,10 +50,29 @@ QtObject {
         property int sessions: 0
         property int focusSeconds: 0
 
-        location: Qt.resolvedUrl("pomodoro.ini")
+        readonly property string json: JSON.stringify({ phase: state.phase, running: state.running,
+            endsAt: state.endsAt, remaining: state.remaining, cycle: state.cycle, day: state.day,
+            sessions: state.sessions, focusSeconds: state.focusSeconds }, null, 2)
     }
 
-    property State saved: State {}
+    readonly property State saved: State {
+        // Once for all the changes a function makes
+        onJsonChanged: Qt.callLater(timer.write)
+    }
+
+    Component.onCompleted: {
+        const raw = FileStore.read(file)
+        if (raw.trim() === "")
+            return
+        const state = JSON.parse(raw)
+        for (const key of ["phase", "running", "endsAt", "remaining", "cycle", "day", "sessions", "focusSeconds"])
+            saved[key] = state[key]
+    }
+
+    function write() {
+        if (!FileStore.write(file, saved.json))
+            console.warn("Pomodoro: could not write", file)
+    }
 
     property Timer ticker: Timer {
         interval: 1000

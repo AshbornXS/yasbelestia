@@ -2,17 +2,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Shapes
-import Yasb.Common
-import Yasb
-import Yasb.Bar
-import Yasb.Themes
-import "../../layouts"
-import "../FrameWelcome"
 
-// Performance: CPU, GPU and memory as rings with their last minute, and the network below
+// Performance: CPU, GPU and memory as rings, a card for each disk under them, and the network below
 ColumnLayout {
     id: page
 
@@ -34,7 +27,7 @@ ColumnLayout {
     }
 
     // A card with an open ring that fills clockwise from its lower left, the value in the middle and details under it
-    // A part of the PC: its kind and name, how busy it is as a ring beside its readings, and its last minute
+    // A part of the PC: its kind and name, and how busy it is as a ring beside its readings
     component Device: Card {
         id: device
 
@@ -43,10 +36,17 @@ ColumnLayout {
         property string subtitle
         // 0 to 100
         required property real value
-        // Each a label, a value and, under it, a smaller note; empty values are left out
+        property color ringColor: page.dashboard.accentColor
+        // A short note in the ring's open bottom, and a line under the ring
+        property string ringNote
+        property string caption
+        // A click on the ring, with its tip, when set
+        property string ringTip
+        signal ringClicked
+        // Columns of readings beside the ring
+        property int statColumns: 2
+        // Each a label, a value and, under it, a smaller note, and a colour for the value; empty values are left out
         property var stats: []
-        // The last minute, 0 to 100
-        property list<real> history: []
         readonly property var shownStats: stats.filter(stat => stat.value !== "")
 
         implicitWidth: 320
@@ -99,94 +99,138 @@ ColumnLayout {
             RowLayout {
                 spacing: 14
 
-                Item {
-                    implicitWidth: 84
-                    implicitHeight: 84
+                ColumnLayout {
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 4
 
-                    Shape {
-                        anchors.fill: parent
-                        preferredRendererType: Shape.CurveRenderer
+                    Item {
+                        implicitWidth: 84
+                        implicitHeight: 84
+                        ToolTip.visible: ringHover.hovered && device.ringTip !== ""
+                        ToolTip.text: device.ringTip
+                        ToolTip.delay: 500
 
-                        ShapePath {
-                            fillColor: "transparent"
-                            strokeColor: page.dashboard.trackColor
-                            strokeWidth: 8
-                            capStyle: ShapePath.RoundCap
+                        HoverHandler {
+                            id: ringHover
 
-                            PathAngleArc {
-                                centerX: 42
-                                centerY: 42
-                                radiusX: 37
-                                radiusY: 37
-                                startAngle: 135
-                                sweepAngle: 270
-                            }
+                            enabled: device.ringTip !== ""
+                            cursorShape: Qt.PointingHandCursor
                         }
-                        ShapePath {
-                            fillColor: "transparent"
-                            strokeColor: page.dashboard.accentColor
-                            strokeWidth: 8
-                            capStyle: ShapePath.RoundCap
+                        TapHandler {
+                            enabled: device.ringTip !== ""
+                            onTapped: device.ringClicked()
+                        }
 
-                            PathAngleArc {
-                                centerX: 42
-                                centerY: 42
-                                radiusX: 37
-                                radiusY: 37
-                                startAngle: 135
-                                sweepAngle: 270 * Math.max(0.001, Math.min(100, device.value) / 100)
+                        Shape {
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
 
-                                Behavior on sweepAngle {
-                                    NumberAnimation { duration: 400; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
+                            ShapePath {
+                                fillColor: "transparent"
+                                strokeColor: page.dashboard.trackColor
+                                strokeWidth: 8
+                                capStyle: ShapePath.RoundCap
+
+                                PathAngleArc {
+                                    centerX: 42
+                                    centerY: 42
+                                    radiusX: 37
+                                    radiusY: 37
+                                    startAngle: 135
+                                    sweepAngle: 270
+                                }
+                            }
+                            ShapePath {
+                                fillColor: "transparent"
+                                strokeColor: device.ringColor
+                                strokeWidth: 8
+                                capStyle: ShapePath.RoundCap
+
+                                PathAngleArc {
+                                    centerX: 42
+                                    centerY: 42
+                                    radiusX: 37
+                                    radiusY: 37
+                                    startAngle: 135
+                                    sweepAngle: 270 * Math.max(0.001, Math.min(100, device.value) / 100)
+
+                                    Behavior on sweepAngle {
+                                        NumberAnimation { duration: 400; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
+                                    }
                                 }
                             }
                         }
+                        Label {
+                            anchors.centerIn: parent
+                            text: `${Math.round(device.value)}%`
+                            color: ringHover.hovered ? device.ringColor : page.dashboard.textColor
+                            font.pixelSize: 20
+                            font.weight: 700
+                        }
+                        Label {
+                            visible: text !== ""
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            text: device.ringNote
+                            color: ringHover.hovered ? device.ringColor : page.dashboard.tertiaryColor
+                            font.pixelSize: 11
+                            font.weight: 600
+                        }
                     }
                     Label {
-                        anchors.centerIn: parent
-                        text: `${Math.round(device.value)}%`
-                        font.pixelSize: 20
-                        font.weight: 700
+                        Layout.alignment: Qt.AlignHCenter
+                        visible: text !== ""
+                        text: device.caption
+                        color: page.dashboard.secondaryColor
+                        font.pixelSize: 11
                     }
                 }
 
-                GridLayout {
+                ColumnLayout {
+                    id: side
+
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    columns: 2
-                    columnSpacing: 14
-                    rowSpacing: 10
+                    spacing: 10
 
-                    Repeater {
-                        model: device.shownStats
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: device.statColumns
+                        columnSpacing: 14
+                        rowSpacing: 10
 
-                        delegate: ColumnLayout {
-                            id: stat
+                        Repeater {
+                            model: device.shownStats
 
-                            required property var modelData
+                            delegate: ColumnLayout {
+                                id: stat
 
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            spacing: 0
+                                required property var modelData
 
-                            Label {
                                 Layout.fillWidth: true
-                                text: stat.modelData.label
-                                color: page.dashboard.tertiaryColor
-                                font.pixelSize: 10
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: stat.modelData.value
-                                font.pixelSize: 13
-                                font.weight: 600
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                visible: (stat.modelData.note ?? "") !== ""
-                                text: stat.modelData.note ?? ""
-                                color: page.dashboard.tertiaryColor
-                                font.pixelSize: 10
+                                Layout.preferredWidth: 1
+                                spacing: 0
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: stat.modelData.label
+                                    color: page.dashboard.tertiaryColor
+                                    font.pixelSize: 10
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: stat.modelData.value
+                                    color: stat.modelData.color ?? page.dashboard.textColor
+                                    font.pixelSize: 13
+                                    font.weight: 600
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: (stat.modelData.note ?? "") !== ""
+                                    text: stat.modelData.note ?? ""
+                                    color: page.dashboard.tertiaryColor
+                                    font.pixelSize: 10
+                                }
                             }
                         }
                     }
@@ -195,15 +239,6 @@ ColumnLayout {
 
             Item {
                 Layout.fillHeight: true
-            }
-
-            HistoryGraph {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 40
-                visible: device.history.length > 1
-                values: device.history
-                lineColor: page.dashboard.accentColor
-                gridColor: page.dashboard.theme.colors.divider
             }
         }
     }
@@ -222,7 +257,6 @@ RowLayout {
         glyph: "memory"
         title: "CPU"
         subtitle: (sensor?.name || dashboard.cpuName).trim()
-        history: dashboard.cpuHistory
         value: reading?.percent.total ?? 0
         stats: [
             { label: qsTr("Clock"), value: `${((sensor?.clock || reading?.freq.current || 0) / 1000).toFixed(2)} GHz` },
@@ -243,7 +277,6 @@ RowLayout {
         glyph: "developer_board"
         title: "GPU"
         subtitle: reading?.name || sensor?.name || ""
-        history: dashboard.gpuHistory
         value: reading?.utilization ?? 0
         stats: [
             { label: qsTr("Clock"), value: (sensor?.clock || dashboard.gpuClock) ? `${Math.round(sensor?.clock || dashboard.gpuClock)} MHz` : "" },
@@ -263,7 +296,6 @@ RowLayout {
         glyph: "memory_alt"
         title: "RAM"
         subtitle: qsTr("%1 GB").arg(dashboard.gigabytes(reading?.virtual?.total ?? 0))
-        history: dashboard.memoryHistory
         value: reading?.virtual?.percent ?? 0
         stats: [
             { label: qsTr("In use"), value: `${dashboard.gigabytes(reading?.virtual?.used ?? 0)} GB` },
@@ -273,6 +305,61 @@ RowLayout {
         ]
     }
 }
+
+    // One card per disk under the hardware, like theirs: how full as the ring, which opens it, and its readings; up to three
+    // a row, more wrap to rows below
+    GridLayout {
+        Layout.fillWidth: true
+        visible: page.disks.length > 0
+        columns: Math.max(1, Math.min(3, page.disks.length))
+        columnSpacing: dashboard.spacing
+        rowSpacing: dashboard.spacing
+
+        Repeater {
+            model: page.disks
+
+            delegate: Device {
+                required property var modelData
+                readonly property var disk: modelData
+                readonly property int worst: Math.max(0, ...disk.reasons.map(reason => reason.level))
+                readonly property real freeBytes: disk.volumes.reduce((sum, volume) => sum + volume.free, 0)
+                readonly property real volumeBytes: disk.volumes.reduce((sum, volume) => sum + volume.size, 0)
+                readonly property int spaceLevel: Math.max(0, ...disk.volumes.map(volume => volume.level))
+                // shortcut: the Windows disk is the one with C:, upgrade if Windows lives on another letter
+                readonly property bool system: disk.volumes.some(volume => volume.letter === "C")
+
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+                glyph: disk.glyph
+                title: disk.model
+                subtitle: dashboard.join([disk.kind, page.size(disk.size), system ? qsTr("Windows") : ""])
+                value: disk.used
+                ringColor: spaceLevel > 0 ? page.levelColor(spaceLevel) : dashboard.accentColor
+                // Wider cards, when there are fewer disks than hardware cards, spread their readings over more columns
+                statColumns: Math.max(2, Math.min(shownStats.length, Math.floor((width - 150) / 110)))
+                // The ring is how full, its letters open the disk
+                ringNote: disk.volumes.map(volume => `${volume.letter}:`).join(" ")
+                caption: `${page.size(volumeBytes - freeBytes)} / ${page.size(volumeBytes)}`
+                // shortcut: opens the first volume of a disk with several, upgrade to a menu if that matters
+                ringTip: disk.volumes.length > 0 ? qsTr("Open %1:").arg(disk.volumes[0].letter) : ""
+                onRingClicked: Qt.openUrlExternally(`file:///${disk.volumes[0].letter}:/`)
+                stats: [
+                    { label: qsTr("Read"), value: disk.readRate != null ? dashboard.speed(disk.readRate) : "" },
+                    { label: qsTr("Write"), value: disk.writeRate != null ? dashboard.speed(disk.writeRate) : "" },
+                    // The life sensors.ps1 reads, or Windows' verdict without it; what is wrong under it
+                    { label: qsTr("Health"), value: disk.life != null ? qsTr("%1%").arg(Math.round(disk.life))
+                        : disk.health === "Healthy" ? qsTr("Good") : disk.health,
+                        note: disk.reasons.map(reason => reason.text).join(" · "),
+                        color: worst > 0 ? page.levelColor(worst) : undefined },
+                    { label: qsTr("Temperature"), value: disk.temp != null ? `${Math.round(disk.temp)} °C` : "",
+                        color: disk.temp != null && disk.temp >= disk.limits[0] ? page.levelColor(disk.temp >= disk.limits[1] ? 2 : 1) : undefined },
+                    { label: qsTr("Written"), value: disk.written != null ? page.size(disk.written * 1e9) : "" },
+                    { label: qsTr("Powered on"), value: disk.hours != null ? page.duration(disk.hours) : "" }
+                ]
+            }
+        }
+    }
 
     Card {
         id: networkCard
@@ -343,5 +430,62 @@ RowLayout {
                 }
             }
         }
+    }
+
+    // Each disk with its kind, Windows' health, the readings sensors.ps1 gives (temperature, life left, spare area,
+    // hours on, data written) and its volumes, each with level 0 fine, 1 warning or 2 critical and why. The levels are
+    // those of the avodahrwx.drives addon
+    readonly property var disks: {
+        const data = dashboard.drives
+        if (!data)
+            return []
+        const plain = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9]/g, "")
+        const readings = (dashboard.sensors.disks ?? []).filter(reading => plain(reading.name) !== "")
+        return (data.disks ?? []).map(disk => {
+            const model = plain(disk.model)
+            const s = readings.find(reading => plain(reading.name).includes(model) || model.includes(plain(reading.name))) ?? {}
+            const kind = disk.busType === "NVMe" ? "nvme" : disk.mediaType === "HDD" ? "hdd" : "ssd"
+            const life = s.life ?? (s.used != null ? 100 - s.used : null)
+            const limits = kind === "nvme" ? [s.warnTemp || 70, s.critTemp || 80] : kind === "hdd" ? [50, 55] : [60, 70]
+            const reasons = []
+            if (disk.health === "Unhealthy")
+                reasons.push({ level: 2, text: qsTr("Windows reports it unhealthy") })
+            else if (disk.health === "Warning")
+                reasons.push({ level: 1, text: qsTr("Windows reports a problem") })
+            if (s.temp != null && s.temp >= limits[0])
+                reasons.push({ level: s.temp >= limits[1] ? 2 : 1, text: qsTr("%1 °C, hot").arg(Math.round(s.temp)) })
+            if (life != null && life < 20)
+                reasons.push({ level: life < 10 ? 2 : 1, text: qsTr("%1% of its life left").arg(Math.round(life)) })
+            if (s.spare != null && s.spareThreshold != null && s.spare < s.spareThreshold + 10)
+                reasons.push({ level: s.spare <= s.spareThreshold ? 2 : 1, text: qsTr("Spare area %1%").arg(Math.round(s.spare)) })
+            const volumes = (data.volumes ?? []).filter(volume => volume.disk === disk.number)
+                .sort((a, b) => a.letter.localeCompare(b.letter)).map(volume => {
+                    const used = volume.size > 0 ? (volume.size - volume.free) / volume.size * 100 : 0
+                    return Object.assign({ used: used, level: used >= 95 ? 2 : used >= 90 ? 1 : 0 }, volume)
+                })
+            const total = volumes.reduce((sum, volume) => sum + volume.size, 0)
+            return {
+                model: disk.model, health: disk.health, size: disk.size, volumes: volumes, reasons: reasons,
+                temp: s.temp, life: life, written: s.written, hours: s.hours, limits: limits, readRate: s.readRate, writeRate: s.writeRate,
+                used: total > 0 ? volumes.reduce((sum, volume) => sum + volume.size - volume.free, 0) / total * 100 : 0,
+                glyph: kind === "hdd" ? "hard_drive" : "hard_drive_2",
+                kind: kind === "nvme" ? qsTr("NVMe SSD") : kind === "hdd" ? qsTr("Hard drive") : qsTr("%1 SSD").arg(disk.busType),
+                level: Math.max(0, ...reasons.map(reason => reason.level), ...volumes.map(volume => volume.level)),
+            }
+        // By their first letter, so C: usually comes first; disks without one last
+        }).sort((a, b) => (a.volumes[0]?.letter ?? "~").localeCompare(b.volumes[0]?.letter ?? "~") || a.model.localeCompare(b.model))
+    }
+
+    function size(bytes: real): string {
+        return bytes >= 1e12 ? qsTr("%1 TB").arg((bytes / 1e12).toFixed(1)) : qsTr("%1 GB").arg(Math.round(bytes / 1e9))
+    }
+
+    function duration(hours: real): string {
+        return hours >= 8760 ? qsTr("%1 years").arg((hours / 8760).toFixed(1))
+            : hours >= 48 ? qsTr("%1 days").arg(Math.round(hours / 24)) : qsTr("%1 hours").arg(Math.round(hours))
+    }
+
+    function levelColor(level: int): color {
+        return [dashboard.theme.colors.success, dashboard.theme.colors.warning, dashboard.theme.colors.critical][level]
     }
 }

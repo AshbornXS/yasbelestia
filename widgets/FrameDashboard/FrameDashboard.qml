@@ -54,14 +54,13 @@ Item {
     iconFont.family: theme.popup.iconFont.family
 
     property bool pinned: false
-    // Widths of the Dashboard tab's outer and middle columns
-    property int sideColumn: 200
-    property int middleColumn: 300
     property date now: new Date()
     // Follows Windows' short time format: an H in it means 24-hour time
     property bool use24Hour: ThemeSettings.use24Hour
     // The tab shown; it stays when the dashboard closes
     property int currentTab: 0
+    // Whether the media page shows the track's whole length rather than what is left
+    property bool mediaShowTotal: false
     // Whether the small player under the top bar's middle shows while the dashboard is closed, kept across restarts
     readonly property bool mediaPinned: ThemeSettings.mediaPinned
     // The small player and the notification cards show on the main screen only
@@ -95,7 +94,7 @@ Item {
         sourceComponent: WindowList {}
     }
     // What the pages read beside the dashboard's own properties
-    readonly property var services: ({ forecast, power, player, claudeUsage, monitors, panel })
+    readonly property var services: ({ forecast, power, user, player, claudeUsage, monitors, panel })
 
     readonly property var tabs: [
         { name: qsTr("Dashboard"), glyph: "dashboard" },
@@ -229,11 +228,17 @@ Item {
         id: power
     }
 
+    // The signed-in user's name and picture
+    User {
+        id: user
+    }
+
     NowPlaying {
         id: player
 
         // Each second while the position shows; rarely while nothing shows it
-        positionInterval: panel.visible || dashboard.miniShown ? 1000 : 30000
+        // Often on the media tab, where each sample can only pull the lyrics clock closer to the audio
+        positionInterval: panel.visible && dashboard.currentTab === 1 ? 250 : panel.visible ? 1000 : 30000
         onThumbnailChanged: dashboard.coverTries = 0
     }
 
@@ -281,9 +286,8 @@ Item {
         anchorTime = Date.now()
         playhead = position
     }
-    // Seconds the lyrics wait behind the track; synced lyrics mark when a line starts, so a little delay keeps the
-    // fill on the voice instead of ahead of it
-    property real lyricsDelay: 0.35
+    // Seconds the lyrics wait behind the track; negative runs them ahead
+    property real lyricsDelay: 0
     readonly property real lyricTime: playhead - lyricsDelay
     readonly property int lyricIndex: {
         let found = -1
@@ -419,8 +423,11 @@ Item {
             dashboard.anchor(player.position)
         }
 
+        // A reported position can only lag the audio, never lead it: take any that is ahead of the clock at once,
+        // and one behind only past resyncThreshold (a seek back)
         function onPositionChanged() {
-            if (!player.playing || Math.abs(player.position - dashboard.estimate()) > dashboard.resyncThreshold)
+            const ahead = player.position - dashboard.estimate()
+            if (!player.playing || ahead > 0.02 || ahead < -dashboard.resyncThreshold)
                 dashboard.anchor(player.position)
         }
     }
@@ -495,6 +502,21 @@ Item {
         onFailed: dashboard.gpuClock = 0
     }
 
+    // The disks, their health as Windows reports it and their lettered volumes, while the performance page shows
+    readonly property string drivesScript: decodeURIComponent(Qt.resolvedUrl("drives.ps1").toString().replace("file:///", ""))
+    readonly property var drives: drivesReader.data ?? null
+
+    Process {
+        id: drivesReader
+
+        command: [(Environment.value("SystemRoot") || "C:/Windows") + "/System32/WindowsPowerShell/v1.0/powershell.exe",
+            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", dashboard.drivesScript]
+        format: "json"
+        interval: 60000
+        timeout: 20000
+        active: panel.visible && dashboard.currentTab === 2
+    }
+
     // Read only while the dashboard shows
     Loader {
         id: monitors
@@ -502,20 +524,18 @@ Item {
         active: panel.visible
         sourceComponent: QtObject {
             property CpuMonitor cpu: CpuMonitor {}
-            property MemoryMonitor memory: MemoryMonitor {}
+            // Its default reads every 5 s, so the RAM meters stayed empty for the first 5 s after opening
+            property MemoryMonitor memory: MemoryMonitor { updateInterval: 2000 }
             property GpuMonitor gpu: GpuMonitor {}
             property NetworkTrafficMonitor network: NetworkTrafficMonitor {}
         }
     }
 
-    // The last minute of each reading, a sample a second while the dashboard shows, oldest first
-    property list<real> cpuHistory: []
-    property list<real> gpuHistory: []
-    property list<real> memoryHistory: []
+    // The network's last minute, a sample a second while the dashboard shows, oldest first
     property list<real> downloadHistory: []
     property list<real> uploadHistory: []
     property int historyLength: 60
-    // What sensors.ps1 reads as administrator, when it's installed: cpu and gpu, each with temp, clock, voltage and
+    // What sensors.ps1 reads as administrator, when it's installed: disks, and cpu and gpu, each with temp, clock, voltage and
     // power; empty while there is no fresh reading
     property var sensors: ({})
     readonly property string sensorsFile: "%ProgramFiles%/yasbelestia/sensors.json"
@@ -560,9 +580,6 @@ Item {
         running: monitors.item !== null
         onTriggered: {
             const readings = monitors.item
-            dashboard.cpuHistory = dashboard.sample(dashboard.cpuHistory, readings.cpu.data?.percent?.total ?? 0)
-            dashboard.gpuHistory = dashboard.sample(dashboard.gpuHistory, readings.gpu.data?.utilization ?? 0)
-            dashboard.memoryHistory = dashboard.sample(dashboard.memoryHistory, readings.memory.data?.virtual?.percent ?? 0)
             dashboard.downloadHistory = dashboard.sample(dashboard.downloadHistory, readings.network.data?.downloadRate ?? 0)
             dashboard.uploadHistory = dashboard.sample(dashboard.uploadHistory, readings.network.data?.uploadRate ?? 0)
         }
@@ -575,6 +592,8 @@ Item {
         running: dashboard.sensorsInstalled && panel.visible
         triggeredOnStart: true
         onTriggered: {
+            // Tells sensors.ps1 to read every two seconds; it reads nothing while the dashboard is closed
+            FileStore.write("%ProgramData%/yasbelestia/wanted", "")
             let reading = {}
             try {
                 reading = JSON.parse(FileStore.read(dashboard.sensorsFile) || "{}")
@@ -968,8 +987,8 @@ Item {
         }
     }
 
-    // The pinned player, small like a phone's island: the cover, the title and the music's bands,
-    // grown out of the top bar's middle while the dashboard is closed. A click plays or pauses
+    // The pinned player, small like a phone's island: the cover, the title over a wavy line of the track's progress,
+    // and play and next, grown out of the top bar's middle while the dashboard is closed. A click on the cover plays or pauses
     FrameDrawer {
         id: mini
 
@@ -984,8 +1003,8 @@ Item {
             spacing: 10
 
             Item {
-                implicitWidth: 24
-                implicitHeight: 24
+                implicitWidth: 30
+                implicitHeight: 30
 
                 Rectangle {
                     anchors.fill: parent
@@ -1005,6 +1024,10 @@ Item {
                     onStatusChanged: dashboard.coverFailed(status)
                     sourceSize: Qt.size(48, 48)
                     fillMode: Image.PreserveAspectCrop
+                }
+
+                TapHandler {
+                    onTapped: player.playPause()
                 }
 
                 Rectangle {
@@ -1040,41 +1063,55 @@ Item {
                 font.weight: 600
             }
 
-            // The bands, rising from the middle both ways
-            Row {
-                id: cava
+            // Play or pause, and the next track, in the theme's icon font; the play button is filled in the accent
+            // and turns from round to a rounded square while playing, as on the media page
+            Repeater {
+                model: [
+                    { glyph: player.playing ? "pause" : "play_arrow", main: true },
+                    { glyph: "skip_next", main: false }
+                ]
 
-                readonly property int bands: 6
+                delegate: Rectangle {
+                    id: miniButton
 
-                Layout.alignment: Qt.AlignVCenter
-                Layout.rightMargin: 4
-                spacing: 2
+                    required property var modelData
 
-                AudioLevels {
-                    id: miniLevels
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    radius: modelData.main && !player.playing ? 14 : 9
+                    color: modelData.main ? dashboard.accentColor : "transparent"
+                    opacity: (modelData.main ? player.canPlayPause : player.canNext) ? 1 : 0.4
+                    scale: miniButtonTap.pressed ? 0.88 : 1
 
-                    bands: cava.bands
-                    running: mini.visible && player.playing
-                }
+                    Behavior on radius {
+                        NumberAnimation { duration: 250; easing.type: Easing.OutBack }
+                    }
+                    Behavior on scale {
+                        NumberAnimation { duration: 140 }
+                    }
 
-                Repeater {
-                    model: cava.bands
+                    Text {
+                        anchors.centerIn: parent
+                        text: miniButton.modelData.glyph
+                        color: miniButton.modelData.main ? dashboard.textOnAccentColor
+                            : miniButtonHover.hovered ? dashboard.textColor : dashboard.secondaryColor
+                        font.family: dashboard.iconFont.family
+                        font.pixelSize: 18
+                    }
 
-                    Rectangle {
-                        required property int index
+                    HoverHandler {
+                        id: miniButtonHover
 
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 2
-                        height: 2 + (miniLevels.levels[index] ?? 0) * 14
-                        radius: 1
-                        color: dashboard.accentColor
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        id: miniButtonTap
+
+                        onTapped: miniButton.modelData.main ? player.playPause() : player.next()
                     }
                 }
             }
-        }
-
-        TapHandler {
-            onTapped: player.playPause()
         }
     }
 }

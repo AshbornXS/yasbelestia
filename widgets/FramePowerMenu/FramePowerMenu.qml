@@ -149,6 +149,11 @@ Item {
         id: power
     }
 
+    // The signed-in user's name, email, account type and picture
+    User {
+        id: user
+    }
+
     Text {
         anchors.centerIn: parent
         text: powerMenu.settings.icon
@@ -385,7 +390,7 @@ Item {
                                     id: picture
 
                                     anchors.fill: parent
-                                    source: power.avatar
+                                    source: user.picture
                                     sourceSize: Qt.size(powerMenu.settings.avatarSize * 2, powerMenu.settings.avatarSize * 2)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
@@ -409,7 +414,7 @@ Item {
 
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: power.userName
+                            text: user.name
                             color: powerMenu.settings.menuColor
                             font: powerMenu.settings.userNameFont
                         }
@@ -418,7 +423,7 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter
                             // Hidden: the email stays off screen
                             visible: false
-                            text: power.email
+                            text: user.email
                             color: Qt.alpha(powerMenu.settings.menuColor, 0.7)
                             font: powerMenu.settings.emailFont
                         }
@@ -434,7 +439,7 @@ Item {
                                 id: accountLabel
 
                                 anchors.centerIn: parent
-                                text: power.accountType
+                                text: user.accountType
                                 color: Qt.alpha(powerMenu.settings.menuColor, 0.85)
                                 font: powerMenu.settings.accountTypeFont
                             }

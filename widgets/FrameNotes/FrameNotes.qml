@@ -202,6 +202,8 @@ Item {
 
         bar: notes.bar
         align: "end"
+        // In the top bar's right corner, so it runs into the right bar, as thick as the frame's bars
+        flushEnd: notes.bar.frameWidth ?? 10
         keepOpen: zoneHover.hovered
         title: "Frame Notes"
         onShownChanged: {
@@ -378,8 +380,6 @@ Item {
 
                 // Open tasks under a heading for each group, then the done ones when shown
                 ListView {
-                    id: taskList
-
                     visible: notes.tab === 1 && notes.pickingUid === ""
                     Layout.fillWidth: true
                     implicitHeight: Math.min(contentHeight, notes.listMaxHeight)

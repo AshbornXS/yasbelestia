@@ -2,15 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Effects
 import QtQuick.Layouts
-import QtQuick.Shapes
-import Yasb.Common
-import Yasb
-import Yasb.Bar
-import Yasb.Themes
-import "../../layouts"
-import "../FrameWelcome"
 
 // Weather: now with its details, the next hours as a curve, and the next days with their range
 ColumnLayout {

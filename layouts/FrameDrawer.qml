@@ -16,6 +16,11 @@ PopupWindow {
     property string align: "center"
     // Space between the panel and the bar's end when aligned to start or end, in pixels
     property real endMargin: 40
+    // With align start: the thickness of the bar across that end (such as the top bar for a right bar's drawer). The
+    // panel then runs into that bar instead of curving back into its own, so it grows out of the corner; 0 for none
+    property real flushStart: 0
+    // The same at the other end, with align end (such as the bottom bar for a right bar's drawer at its lower end)
+    property real flushEnd: 0
     // The curves where the panel meets the bar, its far corners and the space around its contents
     property real fillet: 18
     property real cornerRadius: 24
@@ -45,6 +50,12 @@ PopupWindow {
     readonly property real targetDepth: contentAcross + 2 * padding
     readonly property real shownDepth: Math.max(0, targetDepth * reveal)
     readonly property real length: contentAlong + 2 * padding
+    // Where the panel starts along the window: after the curve into the bar, or after the bar it is flush with
+    readonly property bool flush: flushStart > 0 && align === "start"
+    readonly property real lead: flush ? flushStart : fillet
+    // And where it ends: before the curve into the bar, or before the bar it is flush with
+    readonly property bool flushAtEnd: flushEnd > 0 && align === "end"
+    readonly property real tail: flushAtEnd ? flushEnd : fillet
 
     function toggle() {
         if (shown)
@@ -98,9 +109,10 @@ PopupWindow {
     function place() {
         const origin = bar.mapToGlobal(0, 0)
         const barLength = vertical ? bar.height : bar.width
-        const along = Math.ceil(length + 2 * fillet)
-        const across = Math.ceil(targetDepth * 1.15)
-        const start = align === "start" ? endMargin - fillet
+        const along = Math.ceil(lead + length + tail)
+        // Room for the overshoot, and for the curve into the flush bar beside the panel
+        const across = Math.ceil(Math.max(targetDepth * 1.15, targetDepth + fillet + 2))
+        const start = flush ? 0 : flushAtEnd ? barLength - along : align === "start" ? endMargin - fillet
             : align === "end" ? barLength - endMargin + fillet - along : (barLength - along) / 2
         if (vertical) {
             drawer.width = across
@@ -136,7 +148,7 @@ PopupWindow {
     }
 
     function outline(): string {
-        const d = shownDepth, s = fillet, l = length
+        const d = shownDepth, s = lead, l = length
         if (d <= 0 || l <= 0)
             return ""
         const f = fillet
@@ -146,12 +158,23 @@ PopupWindow {
         const meetAlong = run * f / reach
         const meetAcross = f + (d - c - f) * f / reach
         const first = s + c, last = s + l - c
-        const path = [`M ${point(first - run, 0)}`]
-        if (d >= reach)
-            path.push(arc(f, 0, s, f), `L ${point(s, d - c)}`)
-        else
-            path.push(arc(f, 0, first - run + meetAlong, meetAcross))
-        path.push(arc(c, 1, first, d), `L ${point(last, d)}`)
+        // Flush: along the other bar from the corner, then a curve from it onto the panel's far side
+        const path = flush ? [`M ${point(0, 0)}`, `L ${point(0, d + f)}`, `L ${point(s, d + f)}`, arc(f, 0, s + f, d)]
+            : [`M ${point(first - run, 0)}`]
+        if (!flush) {
+            if (d >= reach)
+                path.push(arc(f, 0, s, f), `L ${point(s, d - c)}`)
+            else
+                path.push(arc(f, 0, first - run + meetAlong, meetAcross))
+            path.push(arc(c, 1, first, d))
+        }
+        // Flush at the end: the mirror of the start, a curve from the panel's far side onto the other bar, then along it
+        if (flushAtEnd) {
+            const end = s + l + tail
+            path.push(`L ${point(s + l - f, d)}`, arc(f, 0, s + l, d + f), `L ${point(end, d + f)}`, `L ${point(end, 0)}`, "Z")
+            return path.join(" ")
+        }
+        path.push(`L ${point(last, d)}`)
         if (d >= reach)
             path.push(arc(c, 1, s + l, d - c), `L ${point(s + l, f)}`)
         else
@@ -283,8 +306,8 @@ PopupWindow {
     Item {
         id: body
 
-        x: drawer.edge === "right" ? drawer.width - drawer.shownDepth : drawer.vertical ? 0 : drawer.fillet
-        y: drawer.edge === "bottom" ? drawer.height - drawer.shownDepth : drawer.vertical ? drawer.fillet : 0
+        x: drawer.edge === "right" ? drawer.width - drawer.shownDepth : drawer.vertical ? 0 : drawer.lead
+        y: drawer.edge === "bottom" ? drawer.height - drawer.shownDepth : drawer.vertical ? drawer.lead : 0
         width: drawer.vertical ? drawer.shownDepth : drawer.length
         height: drawer.vertical ? drawer.length : drawer.shownDepth
         clip: true

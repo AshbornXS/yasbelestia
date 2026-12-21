@@ -31,6 +31,11 @@ PopupWindow {
     property real maxStretch: 0.35
     // How long the panel stays after the pointer leaves the widget and the panel
     property int closeDelay: 250
+    // A panel that would stop this close to either end of a side bar runs into the bar there instead, the top or
+    // bottom one of the frame, as thick as frameWidth. A widget can force it with `popoutFlushStart` or
+    // `popoutFlushEnd`: true, or false to keep its panel free
+    property real snapDistance: 40
+    readonly property real frameThickness: bar.frameWidth ?? 10
 
     // The widget under the pointer that has a popout, set by the bar
     property Item hoveredWidget: null
@@ -67,14 +72,29 @@ PopupWindow {
     // The panel's size across and along the bar, and where it starts along the bar, for the front contents
     readonly property real targetDepth: frontItem ? (vertical ? frontItem.implicitWidth : frontItem.implicitHeight) + 2 * padding : 0
     readonly property real targetLength: frontItem ? (vertical ? frontItem.implicitHeight : frontItem.implicitWidth) + 2 * padding : 0
+    // Where the panel would start, centred on its widget
+    readonly property real centredStart: {
+        if (!widget)
+            return 0
+        const origin = widget.mapToItem(bar, 0, 0)
+        return (vertical ? origin.y + widget.height / 2 : origin.x + widget.width / 2) - targetLength / 2
+    }
+    // shortcut: only side bars snap on their own, as the side bars' thickness at a top or bottom bar's ends isn't
+    // known here; upgrade if a top or bottom bar gets popouts near its ends
+    readonly property bool flushStart: widget?.popoutFlushStart
+        ?? (vertical && centredStart - frameThickness <= snapDistance)
+    readonly property bool flushEnd: widget?.popoutFlushEnd
+        ?? (vertical && barLength - frameThickness - centredStart - targetLength <= snapDistance)
     // Where the panel was, for when its widget goes away, such as a taskbar icon whose last window closed
     property real keptStart: 0
     readonly property real targetStart: {
         if (!widget)
             return keptStart
-        const origin = widget.mapToItem(bar, 0, 0)
-        const center = vertical ? origin.y + widget.height / 2 : origin.x + widget.width / 2
-        return Math.max(fillet, Math.min(center - targetLength / 2, barLength - targetLength - fillet))
+        if (flushStart)
+            return frameThickness
+        if (flushEnd)
+            return barLength - frameThickness - targetLength
+        return Math.max(fillet, Math.min(centredStart, barLength - targetLength - fillet))
     }
 
     property real depth: targetDepth
@@ -182,9 +202,9 @@ PopupWindow {
         resetSpring()
     }
 
-    // Room for the overshoot of the spatial curve and for the spring's stretch
+    // Room for the overshoot of the spatial curve and for the spring's stretch, and for the curve onto a bar at an end
     function reserveFor(target: real): real {
-        return Math.ceil(target * 1.15)
+        return Math.ceil(target * 1.15 + fillet)
     }
 
     // Across the bar the window keeps `reserved`, along it the bar's whole length, so the panel never moves or
@@ -298,12 +318,28 @@ PopupWindow {
         const meetAlong = run * f / reach
         const meetAcross = f + (d - c - f) * f / reach
         const first = s + c, last = s + l - c
-        const path = [`M ${point(first - run, 0)}`]
-        if (d >= reach)
-            path.push(arc(f, 0, s, f), `L ${point(s, d - c)}`)
-        else
-            path.push(arc(f, 0, first - run + meetAlong, meetAcross))
-        path.push(arc(c, 1, first, d), `L ${point(last, d)}`)
+        // Against the bar at an end, by where the panel is now rather than where it goes, so the curve onto that bar
+        // comes and goes as the panel reaches it or leaves it
+        const atStart = s <= frameThickness + 0.5
+        const atEnd = s + l >= barLength - frameThickness - 0.5
+        const path = []
+        // Flush at the start: along the other bar from the window's start, then a curve from it onto the far side
+        if (atStart) {
+            path.push(`M ${point(0, 0)}`, `L ${point(0, d + f)}`, `L ${point(s, d + f)}`, arc(f, 0, s + f, d))
+        } else {
+            path.push(`M ${point(first - run, 0)}`)
+            if (d >= reach)
+                path.push(arc(f, 0, s, f), `L ${point(s, d - c)}`)
+            else
+                path.push(arc(f, 0, first - run + meetAlong, meetAcross))
+            path.push(arc(c, 1, first, d))
+        }
+        // Flush at the end: a curve from the far side onto the other bar, then along it to the window's end
+        if (atEnd) {
+            path.push(`L ${point(s + l - f, d)}`, arc(f, 0, s + l, d + f), `L ${point(barLength, d + f)}`, `L ${point(barLength, 0)}`, "Z")
+            return path.join(" ")
+        }
+        path.push(`L ${point(last, d)}`)
         if (d >= reach)
             path.push(arc(c, 1, s + l, d - c), `L ${point(s + l, f)}`)
         else

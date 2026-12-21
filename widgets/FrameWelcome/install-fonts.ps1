@@ -1,6 +1,6 @@
 # Downloads the theme's fonts from Google's repositories and installs them in Windows for this user, without
 # administrator rights. The welcome guide runs it on the first start and after each update. Fonts already installed are
-# skipped; prints how many went in.
+# skipped; prints the files that went in, as JSON.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -25,7 +25,7 @@ $installed = (New-Object System.Drawing.Text.InstalledFontCollection).Families.N
 $target = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
 $key = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
 New-Item $target -ItemType Directory -Force | Out-Null
-$added = 0
+$added = @()
 foreach ($font in $fonts) {
     if ($installed -contains $font.Family) { continue }
     $download = Join-Path $env:TEMP $font.File
@@ -38,9 +38,9 @@ foreach ($font in $fonts) {
     Move-Item $download $path -Force
     New-ItemProperty $key -Name "$($font.Family) (TrueType)" -Value $path -PropertyType String -Force | Out-Null
     if ([FontApi]::AddFontResource($path) -eq 0) { throw "Windows didn't take $($font.File)" }
-    $added++
+    $added += $path
 }
 # Tells open apps the fonts changed (WM_FONTCHANGE to every window)
 $result = [UIntPtr]::Zero
 [void][FontApi]::SendMessageTimeout([IntPtr]0xffff, 0x1D, [UIntPtr]::Zero, [IntPtr]::Zero, 2, 5000, [ref]$result)
-$added
+ConvertTo-Json -Compress -InputObject @($added)

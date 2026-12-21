@@ -456,8 +456,6 @@ Item {
                 }
 
                 ListView {
-                    id: hotkeyList
-
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.min(contentHeight, 360)
                     visible: hotkeys.open

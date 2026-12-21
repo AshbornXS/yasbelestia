@@ -22,21 +22,32 @@ Item {
     implicitWidth: 0
     implicitHeight: 0
 
-    // One process for as long as YASB runs, waiting on Windows' notice of a change: a line for each wallpaper
+    // wallpaper-watch.ps1 writes the wallpaper here as soon as it changes, from a process of its own that outlives YASB
+    // to give the taskbar back (FrameWelcome's taskbar.ps1); it also keeps the taskbar hidden while that's picked
+    readonly property string wallpaperFile: ThemeSettings.dataFolder.file("wallpaper.txt")
+
     Process {
         id: watch
 
         command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-            decodeURIComponent(Qt.resolvedUrl("wallpaper-watch.ps1").toString().replace("file:///", ""))]
-        format: "lines"
-        onReceived: value => {
-            const path = String(value).trim()
+            decodeURIComponent(Qt.resolvedUrl("wallpaper-watch.ps1").toString().replace("file:///", "")),
+            "-Out", sync.wallpaperFile, "-State", ThemeSettings.dataFolder.file("taskbar.json")]
+        onFailed: console.warn("The wallpaper watch didn't start:", error)
+    }
+
+    // shortcut: reads the file every 2 seconds, as YASB has no file watch; a few bytes, on the main screen's bar only
+    Timer {
+        interval: 2000
+        repeat: true
+        running: sync.primary
+        triggeredOnStart: true
+        onTriggered: {
+            const path = FileStore.read(sync.wallpaperFile).trim()
             if (path !== "" && path !== sync.wallpaper) {
                 sync.wallpaper = path
                 generate.run()
             }
         }
-        onFailed: console.warn("The wallpaper watch stopped:", error)
     }
 
     Component.onCompleted: {

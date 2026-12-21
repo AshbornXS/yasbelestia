@@ -8,7 +8,7 @@ import Yasb.Themes
 import "../FrameWelcome"
 import "../../layouts"
 
-// Caelestia's notification popups: each new notification slides out of the upper end of a side bar as a card and
+// Caelestia's notification popups: each new notification slides out of the corner of a side bar and the top bar as a card and
 // leaves after a while; resting the pointer on one keeps it. A new one from an app already showing takes its card and
 // counts them. Click a card to open it, the cross or a middle click to put it away (it stays in Windows' notification
 // center).
@@ -153,6 +153,8 @@ Item {
 
         bar: toasts.bar
         align: "start"
+        // Grows out of the corner with the top bar, as thick as the frame's border bars
+        flushStart: toasts.bar.frameWidth ?? 10
         keepOpen: shown.count > 0
         closeDelay: 200
         title: "Frame Toasts"

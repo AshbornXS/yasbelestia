@@ -32,11 +32,20 @@ QtObject {
     property string wallpaperSource: "auto"
     // The folder the picker shows pictures from, "" for your Pictures folder
     property string wallpaperFolder: ""
+    // How the wallpaper picker shows them: "slices" (a carousel), "grid", "wall" or "hex" (a honeycomb)
+    property string wallpaperLayout: "slices"
+    // The transition YASB plays before it sets a picture: circle, circle_top, diamond, split, zoom, hyperspeed, sweep or ""
+    property string wallpaperTransition: "circle"
     // The Material You scheme and dark or light mode matugen draws the wallpaper's colours with
     property string scheme: "scheme-smart"
     property string schemeMode: "dark"
-    // A taskbar under the workspaces
-    property bool taskbar: false
+    // Where the app bar shows, the favourites and then the open apps: launcher (in the bottom panel, as the bottom
+    // panel setting says) or side (under the workspaces); and whether it has the favourites, the open apps, or both
+    property string appBar: "launcher"
+    property bool appBarFavorites: true
+    property bool appBarOpen: true
+    // Windows' taskbar hidden for good, not only hiding itself, while YASB runs (taskbar.ps1)
+    property bool hideTaskbar: false
     // The icons of the active workspace's windows in its pill, and whether empty workspaces show
     property bool workspaceIcons: true
     property bool hideEmptyWorkspaces: false
@@ -46,6 +55,10 @@ QtObject {
     property var komorebiWith: ["whkd"]
     // The launcher also opens when the pointer rests on the bottom edge's middle
     property bool launcherOnHover: false
+    // What the bottom edge's middle opens: launcher (the search), favorites (the pinned apps) or both
+    property string bottomPanel: "both"
+    // The pinned apps in order, each { id: the app's id in Windows, icon: an image's URL, "" for the app's own }
+    property var favorites: []
     // How long a notification card stays on the right edge, in milliseconds; 0 shows none
     property int toastTimeout: 6000
 
@@ -64,9 +77,23 @@ QtObject {
     property string sessionHotkey: hotkeyDefaults.sessionHotkey
     property string dashboardHotkey: hotkeyDefaults.dashboardHotkey
 
-    readonly property list<string> keys: ["units", "clock", "scheme", "schemeMode", "recorder", "obsPassword", "wallpaperSource", "wallpaperFolder", "taskbar",
-        "workspaceIcons", "hideEmptyWorkspaces", "virtualDesktops", "komorebiWith", "launcherOnHover", "toastTimeout",
-        "seenVersion", "resume", "mediaPinned", "launcherHotkey", "wallpapersHotkey", "sessionHotkey", "dashboardHotkey"]
+    // Saved in settings.json; grouped as the guide's settings sections show them
+    readonly property list<string> keys: [
+        // Weather & time
+        "units", "clock",
+        // Colours & wallpaper
+        "schemeMode", "scheme", "wallpaperSource", "wallpaperFolder", "wallpaperLayout", "wallpaperTransition",
+        // Apps & taskbar
+        "appBar", "appBarFavorites", "appBarOpen", "bottomPanel", "launcherOnHover", "hideTaskbar", "favorites",
+        // Workspaces
+        "workspaceIcons", "hideEmptyWorkspaces", "virtualDesktops", "komorebiWith",
+        // General
+        "toastTimeout", "recorder", "obsPassword",
+        // Shortcuts
+        "launcherHotkey", "wallpapersHotkey", "sessionHotkey", "dashboardHotkey",
+        // Remembered, not picked in the guide
+        "seenVersion", "resume", "mediaPinned"
+    ]
 
     readonly property bool use24Hour: clock === "auto" ? Qt.locale().timeFormat(Locale.ShortFormat).indexOf("H") >= 0
         : clock === "24h"
@@ -102,6 +129,9 @@ QtObject {
             oldScheme.length === 2 ? { scheme: oldScheme[0], schemeMode: oldScheme[1] } : {}, parse(file))
         if (FileStore.exists(oldPinFile))
             saved.mediaPinned = FileStore.read(oldPinFile).trim() === "true"
+        // Before version 4 the app bar under the workspaces was its own taskbar, on or off
+        if (saved.appBar === undefined && saved.taskbar === true)
+            saved.appBar = "side"
         for (const key of keys) {
             if (typeof saved[key] === typeof this[key])
                 this[key] = saved[key]

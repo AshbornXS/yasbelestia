@@ -26,22 +26,27 @@ A thin frame around your screen, panels that grow out of it, and colours taken f
   active one shows its windows' icons. With komorebi, above them, a live drawing of the layout that opens a layout
   picker and start/stop/reload/pause. Without one, Windows' virtual desktops in the same pills (or nothing, in the
   guide's settings).
-- 📌 **App bar** – optional, under the workspaces: pinned apps and open windows, one icon per app; right-click one,
-  or the active window, for its details.
+- 📌 **App bar** – your favourite apps, then the other open ones, one icon per app with a dot for its windows: in the
+  launcher's panel or under the workspaces, as the guide's settings say; right-click one, or the active window, for
+  its details.
 - 🪟 **Active window** – icon and title, with a live thumbnail on hover.
 - 🔊 **Status pill** – sound and microphone, network, Bluetooth (hidden without an adapter), battery and
   notifications, each with its own panel.
 - 📊 **Dashboard** – hover the top edge for an overview, media with synced lyrics ([lrclib](https://lrclib.net)),
-  performance graphs and the weather.
+  performance graphs with your disks' space and health, and the weather.
 - 🎛️ **Right edge** – notification toasts, a volume/brightness OSD, a session menu and a utilities panel with a control
   centre like Windows' quick settings (tiles and the battery), updates (Windows, winget, Scoop and the theme),
   power mode and a Pomodoro timer.
 - 🔎 **Launcher** – `Alt+Space` or a click on the bottom edge's middle: apps with their icons, `/` files, `=` maths, `>` system
-  commands, `?` the web, and `:` the theme's actions (colour scheme, dark or light).
+  commands, `?` the web, and `:` the theme's actions (colour scheme, dark or light), under the app bar, with favourites
+  you pin and your own icons if you like; the guide's settings show the search, the app bar or both.
+- 📅 **Agenda** – the clock's calendar keeps your events, with times, repeats, reminders and colours, shows Google's or
+  any calendar from its iCal link, imports and exports `.ics` files, and puts a dot on the clock before an event.
 - 📝 **Notes and tasks** – hover the top edge's right end: quick notes to pin or edit in place, and tasks to tick
   off, shared with the Notes and Todo addons.
 - 🌄 **Wallpapers** – a picker for pictures in your folders or a [Wallpaper Engine](https://www.wallpaperengine.io)
-  playlist.
+  playlist, drawn on the screen over the bottom bar: angled slices, a grid, a wall or a honeycomb, with favourites, a
+  search, colour filters, shuffling, YASB's transitions and [Wallhaven](https://wallhaven.cc)'s pictures.
 - 🎨 **Dynamic colours** – [matugen](https://github.com/InioX/matugen) turns the wallpaper into a Material You scheme
   for the bar, komorebi's window borders and, when installed, [tacky-borders](https://github.com/lukeyou05/tacky-borders).
 - 🤖 **Claude usage** – your Claude plan limits on the dashboard, from Claude Code's sign-in.
@@ -103,11 +108,20 @@ yasbc reload
 
 ## 👋 First start
 
-A welcome guide opens on the first start. It checks what the theme needs, picks the colours and the settings (the
-weather's place, units, clock, screen recorder, wallpaper source, the workspaces' icons, empty workspaces and virtual
-desktops without a window manager, the app bar, opening the launcher on hover, how long notification pop-ups stay,
-what komorebi starts with (whkd, masir, komorebi-bar), the screens the frame is on, YASB's update check and the
-taskbar's auto-hide and the shortcuts), shows where things are and offers the extras.
+A welcome guide opens on the first start. It checks what the theme needs, picks the settings, shows where things are
+and offers the extras. The settings come in sections:
+
+- **Weather & time**: the place, the units and the clock.
+- **Colours & wallpaper**: dark or light, the colour scheme, where the wallpapers come from, the picker's layout and
+  YASB's transition.
+- **Apps & taskbar**: where the app bar shows and what it holds, what the bottom panel opens, opening the launcher on
+  hover, and Windows' taskbar, shown, hiding itself or hidden while YASB runs.
+- **Workspaces**: window icons, empty workspaces, virtual desktops without a window manager, and what komorebi starts
+  with (whkd, masir, komorebi-bar).
+- **General**: the screens the frame is on, how long notification pop-ups stay, the screen recorder and YASB's update
+  check.
+- **Shortcuts**: the launcher, the wallpapers, the session menu and the dashboard.
+
 After an update it shows what changed instead. The bar menu opens the guide, its settings and the changes again.
 The settings (the colour scheme included), notes, tasks and what the theme remembers are kept in YASB's data folder,
 `%LOCALAPPDATA%\YASB\data`, so updates of the theme keep them.
@@ -132,13 +146,20 @@ The shortcuts change in the guide's settings, under Shortcuts, where the dashboa
 
 ## 🌄 Wallpapers
 
-Set `source` at the top of [FrameWallpapers.qml](widgets/FrameWallpapers/FrameWallpapers.qml):
+The guide's settings pick the source, the folder, the layout (slices, grid, wall or honeycomb) and the transition, both
+also in the picker. Or set
+`source` at the top of [FrameWallpapers.qml](widgets/FrameWallpapers/FrameWallpapers.qml):
 
 | `source` | Shows |
 |---|---|
 | `auto` (default) | Wallpaper Engine when it is installed, folders otherwise |
 | `folders` | Pictures in `folders` (your Pictures folder when empty) |
 | `wallpaperengine` | The Wallpaper Engine playlist named in `playlist` (`YASB`; every wallpaper until it exists) |
+
+Arrows or the wheel move, Enter or a click on the picked one sets it, F or a right-click makes it a favourite, F2
+renames and Delete (twice) moves your own picture files to the Recycle Bin. The globe searches Wallhaven (safe for
+work only), with filters for category, sorting, ratio and smallest size under the tune button; a picture you set or save
+goes to a `Wallhaven` folder in the wallpaper folder.
 
 ## 🌡️ Sensors
 
@@ -152,7 +173,7 @@ Windows only gives the processor's sensors to administrators. With [PawnIO](http
 ask for administrator rights once, download [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)'s
 library (a pinned release, checked by its SHA256), copy it and the script to `%ProgramFiles%\yasbelestia` and register
 a startup task that runs the script as SYSTEM. It writes the temperature, clock, voltage and power of the CPU (Intel or
-AMD) and the GPU (NVIDIA, AMD or Intel) to `sensors.json` there for the dashboard, every two seconds; it opens no port.
+AMD), the GPU (NVIDIA, AMD or Intel) and each disk's temperature and wear to `sensors.json` there for the dashboard, every two seconds; it opens no port.
 `-Uninstall` removes both. Without it the dashboard shows what YASB reads: the CPU's clock, the GPU's temperature
 and power, and an NVIDIA card's clock.
 
@@ -187,8 +208,13 @@ Each widget's options are the properties at the top of its QML file.
 - [Caelestia](https://github.com/caelestia-dots/shell), the design this follows
 - [YASB](https://github.com/amnweb/yasb) by amnweb: `FrameMenu.qml` is based on its bar menu, and from its
   [addons](https://github.com/amnweb/yasb-addons), `HistoryGraph.qml` comes from hwmonitor, `PomodoroTimer.qml` from
-  pomodoro, `claude-usage.ps1` from Claude Usage, and `NotesStore.qml` and `TodoStore.qml` from Notes and Todo, which
-  keep the same files, so those addons' widgets show the same notes and tasks
+  pomodoro, `claude-usage.ps1` from Claude Usage, `AgendaStore.qml` and `agenda.js` from Agenda, and `NotesStore.qml`
+  and `TodoStore.qml` from Notes and Todo, which keep the same files, so those addons' widgets show the same notes and
+  tasks
+- [skwd-wall](https://github.com/liixini/skwd-wall) by liixini (MIT): the idea of the wallpaper picker's slices,
+  favourites and Wallhaven search
+- [Drives](https://github.com/avodahrwx/yasb-addons-drives) by avodahrwx (MIT): `drives.ps1` and the disks' warning
+  levels
 - [Rubik](https://github.com/googlefonts/rubik) (SIL Open Font License 1.1) and
   [Material Symbols](https://github.com/google/material-design-icons) (Apache License 2.0), both by Google
 - [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (Mozilla Public License 2.0),

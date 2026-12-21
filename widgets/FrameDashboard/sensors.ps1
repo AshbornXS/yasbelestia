@@ -1,9 +1,10 @@
-# The CPU's and the GPU's temperature, clock, voltage and power for the dashboard, from LibreHardwareMonitor's library
+# The CPU's and the GPU's temperature, clock, voltage and power, and each disk's temperature, wear and read and write speeds, for the dashboard, from LibreHardwareMonitor's library
 # (https://github.com/LibreHardwareMonitor/LibreHardwareMonitor, MPL 2.0), on Intel and AMD processors and NVIDIA,
 # AMD and Intel graphics. The processor's sensors need the PawnIO driver (https://pawnio.eu), which only opens for
 # administrators, so -Install downloads the library's release (pinned, checked by its SHA256), copies it and this
 # script to %ProgramFiles%\yasbelestia, where only administrators can change them, and registers a task that runs it as
-# SYSTEM from startup. It then writes sensors.json there every two seconds, for the dashboard to read. No server, no
+# SYSTEM from startup. It then writes sensors.json there every two seconds while the dashboard is open (it touches
+# %ProgramData%\yasbelestia\wanted) and reads nothing otherwise, for the dashboard to read. No server, no
 # port: only that file. -Uninstall removes the task and the folder.
 param([switch]$Install, [switch]$Uninstall)
 
@@ -30,6 +31,7 @@ if ($Install -or $Uninstall) {
     }
     Start-Sleep -Seconds 1
     Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $env:ProgramData 'yasbelestia') -Recurse -Force -ErrorAction SilentlyContinue
     if ($Uninstall) { return }
 
     if (-not (Test-Path $pawnio)) { throw "PawnIO isn't installed: $pawnio is missing (https://pawnio.eu)" }
@@ -71,6 +73,7 @@ trap { "$(Get-Date -Format s) $_" | Out-File -LiteralPath (Join-Path $PSScriptRo
 $computer = New-Object LibreHardwareMonitor.Hardware.Computer
 $computer.IsCpuEnabled = $true
 $computer.IsGpuEnabled = $true
+$computer.IsStorageEnabled = $true
 $computer.Open()
 
 # The first sensor of this type whose name is one of these, in order of preference, as LibreHardwareMonitor names
@@ -88,8 +91,52 @@ function Pick($hardware, [string]$type, [string[]]$names, [string]$fallback) {
     return $null
 }
 
+# The first sensor with one of these names, of any type, as LibreHardwareMonitor names a disk's
+function Named($hardware, [string[]]$names) {
+    foreach ($name in $names) {
+        $sensor = $hardware.Sensors | Where-Object { $_.Name -eq $name -and $null -ne $_.Value } | Select-Object -First 1
+        if ($sensor) { return [math]::Round([double]$sensor.Value, 1) }
+    }
+    return $null
+}
+
 $out = Join-Path $PSScriptRoot 'sensors.json'
+# The dashboard touches this file every two seconds while it's open: read every two seconds then, and nothing
+# otherwise, looking at the file's time once a second. Only its time is read, never what it holds, as any user can
+# write it
+$wanted = Join-Path $env:ProgramData 'yasbelestia\wanted'
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Trim { [DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr process); }'
+$busy = $true
 while ($true) {
+    if (([datetime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($wanted)).TotalSeconds -ge 10) {
+        # Gives back the memory the readings used, once each time the dashboard closes
+        if ($busy) {
+            $busy = $false
+            [GC]::Collect()
+            [void][Trim]::EmptyWorkingSet([Diagnostics.Process]::GetCurrentProcess().Handle)
+        }
+        Start-Sleep -Seconds 1
+        continue
+    }
+    $busy = $true
+    # Each update reads both their activity, measured since the last one, and SMART
+    $disks = @($computer.Hardware | Where-Object HardwareType -eq 'Storage' | ForEach-Object {
+                $_.Update()
+                [ordered]@{
+                    name = $_.Name
+                    temp = Named $_ 'Composite Temperature', 'Temperature'
+                    warnTemp = Named $_ 'Warning Temperature'
+                    critTemp = Named $_ 'Critical Temperature'
+                    life = Named $_ 'Life', 'Remaining Life'
+                    used = Named $_ 'Percentage Used'
+                    spare = Named $_ 'Available Spare'
+                    spareThreshold = Named $_ 'Available Spare Threshold'
+                    hours = Named $_ 'Power On Hours'
+                    written = Named $_ 'Data Written', 'Total Bytes Written'
+                    readRate = Named $_ 'Read Rate'
+                    writeRate = Named $_ 'Write Rate'
+                }
+            })
     $cpu = $computer.Hardware | Where-Object HardwareType -eq 'Cpu' | Select-Object -First 1
     # A card of its own before the one in the processor
     $gpu = @('GpuNvidia', 'GpuAmd', 'GpuIntel' | ForEach-Object { $type = $_; $computer.Hardware | Where-Object HardwareType -eq $type }) |
@@ -115,6 +162,7 @@ while ($true) {
             power = Pick $gpu 'Power' 'GPU Package', 'GPU Power', 'GPU Core' 'GPU'
         }
     }
-    [IO.File]::WriteAllText($out, ($reading | ConvertTo-Json -Compress))
+    $reading.disks = $disks
+    [IO.File]::WriteAllText($out, ($reading | ConvertTo-Json -Compress -Depth 4))
     Start-Sleep -Seconds 2
 }

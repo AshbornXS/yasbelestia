@@ -401,6 +401,8 @@ Item {
 
         bar: utilities.bar
         align: "end"
+        // Runs into the bottom bar, so it grows out of the corner rather than floating above it
+        flushEnd: utilities.bar.frameWidth ?? 10
         keepOpen: zoneHover.hovered
         title: "Frame Utilities"
 
@@ -440,7 +442,7 @@ Item {
                             glyph: bluetooth.radioOn ? "bluetooth" : "bluetooth_disabled"
                             name: qsTr("Bluetooth")
                             status: !bluetooth.radioOn ? qsTr("Off")
-                                : (bluetooth.devices.find(device => device.connected)?.name ?? qsTr("On"))
+                                : (bluetooth.connected[0] ?? qsTr("On"))
                             on: bluetooth.radioOn
                             onClicked: bluetooth.setRadio(!bluetooth.radioOn)
                         }

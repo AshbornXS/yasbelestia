@@ -661,6 +661,10 @@ Item {
 
                 popout: Component {
                     ColumnLayout {
+                        // The Wi-Fi adapter and its switch are read only while this shows
+                        Component.onCompleted: wifi.watching = true
+                        Component.onDestruction: wifi.watching = false
+
                         spacing: 10
 
                         Header {

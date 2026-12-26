@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import Yasb
 import Yasb.Bar
 import Yasb.Themes
 import "../FrameWelcome"
@@ -13,7 +14,8 @@ import "agenda.js" as Cal
 // calendar shows in the bar's shared panel with an agenda: a click on a day lists its holidays and events, + adds
 // one (with a time or all day, repeating, with a reminder and a colour), a click on your own event edits it. The
 // calendars button adds Google's or any calendar from its iCal link, read-only, and imports or exports .ics files.
-// Events and calendars are kept by AgendaStore, in the theme's data folder.
+// Events and calendars are kept by AgendaStore, in the theme's data folder. The alarm button lists YASB's alarms and
+// timers: add an alarm for some days or once, turn one off or delete it, start a timer, pause or cancel it.
 Item {
     id: clock
 
@@ -55,8 +57,10 @@ Item {
     property int shownYear: now.getFullYear()
     // The day the agenda lists, as agenda.js keys days: "2026-12-10"
     property string selectedDay: Cal.dayKey(now.getTime())
-    // day, editor or calendars
+    // day, editor, calendars or alarms
     property string view: "day"
+    // The alarm being added: the days it rings, 0 Monday to 6 Sunday, none for once
+    property var alarmDays: []
     // The event being edited: { uid ("" for a new one), date, title, location, notes, allDay, startMinute, endMinute,
     // days, repeat, remind, color, recurring, occurrenceDay }
     property var draft: null
@@ -97,6 +101,47 @@ Item {
         { id: 15, name: qsTr("15 min") }, { id: 30, name: qsTr("30 min") }, { id: 60, name: qsTr("1 hour") },
         { id: 1440, name: qsTr("1 day") }
     ]
+
+    // "1:05:00", "5:00" or "0:42"
+    function durationText(seconds: int): string {
+        const pad = n => String(n).padStart(2, "0")
+        const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = seconds % 60
+        return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
+    }
+
+    // An alarm's days: Once, Every day, Weekdays, or their short names
+    function daysText(days: var): string {
+        const sorted = Array.from(days).sort()
+        if (sorted.length === 0)
+            return qsTr("Once")
+        if (sorted.length === 7)
+            return qsTr("Every day")
+        if (sorted.join() === "0,1,2,3,4")
+            return qsTr("Weekdays")
+        return sorted.map(day => shortDay(day)).join(" ")
+    }
+
+    // YASB numbers days from Monday (0), Qt's locale from Sunday (0)
+    function shortDay(day: int): string {
+        return Qt.locale().dayName((day + 1) % 7, Locale.ShortFormat)
+    }
+
+    // A timer's seconds left, running or paused
+    function timeLeft(timer: var): int {
+        return timer.endsAt > 0 ? Math.max(0, Math.ceil((timer.endsAt - alarmClock.now) / 1000)) : timer.paused
+    }
+
+    function addAlarm(timeText: string, name: string): bool {
+        const minute = parseTime(timeText)
+        if (minute < 0) {
+            message = qsTr("Write the time like 7:30 or 19:00")
+            return false
+        }
+        alarmClock.saveAlarm(0, Math.floor(minute / 60), minute % 60, alarmDays, name.trim())
+        alarmDays = []
+        message = ""
+        return true
+    }
 
     function refresh() {
         now = new Date()
@@ -179,6 +224,17 @@ Item {
     Component.onCompleted: {
         refresh()
         AgendaStore.start()
+    }
+
+    // YASB keeps the alarms and timers and plays the sound; the theme adds a toast saying what rings
+    AlarmClock {
+        id: alarmClock
+
+        onRingingChanged: {
+            if (ringing)
+                Notifier.toast(ringing.kind === "alarm" ? qsTr("Alarm") : qsTr("Timer"), ringing.name
+                    || (ringing.kind === "alarm" ? Qt.formatTime(new Date(ringing.at), clock.timeFormat) : clock.durationText(ringing.duration)))
+        }
     }
 
     Binding {
@@ -303,6 +359,53 @@ Item {
                 clock.message = ""
             }
 
+            // What rings now, to stop or snooze
+            Rectangle {
+                Layout.preferredWidth: 7 * clock.dayWidth
+                visible: alarmClock.ringing !== undefined && alarmClock.ringing !== null
+                implicitHeight: ringRow.implicitHeight + 12
+                radius: 10
+                color: clock.accentColor
+
+                RowLayout {
+                    id: ringRow
+
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 4
+                    spacing: 6
+
+                    Text {
+                        text: alarmClock.ringing?.kind === "timer" ? "timer" : "alarm"
+                        color: clock.textOnAccentColor
+                        font.family: clock.theme.popup.iconFont.family
+                        font.pixelSize: 16
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: alarmClock.ringing?.name || (alarmClock.ringing?.kind === "timer" ? qsTr("Time's up") : qsTr("Alarm"))
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: clock.textOnAccentColor
+                        font.family: clock.popupFont.family
+                        font.pixelSize: 12
+                        font.weight: 600
+                    }
+                    Glyph {
+                        text: "snooze"
+                        color: clock.textOnAccentColor
+                        label: qsTr("Snooze 5 minutes")
+                        onClicked: alarmClock.snooze(5)
+                    }
+                    Glyph {
+                        text: "stop_circle"
+                        color: clock.textOnAccentColor
+                        label: qsTr("Stop")
+                        onClicked: alarmClock.stop()
+                    }
+                }
+            }
+
             Text {
                 text: Qt.locale().standaloneDayName(clock.now.getDay())
                 color: clock.secondaryColor
@@ -339,6 +442,15 @@ Item {
                     text: "chevron_right"
                     label: qsTr("Next month")
                     onClicked: clock.showMonth(1)
+                }
+                Glyph {
+                    text: "alarm"
+                    color: clock.view === "alarms" ? clock.accentColor : clock.secondaryColor
+                    label: qsTr("Alarms and timers")
+                    onClicked: {
+                        clock.message = ""
+                        clock.view = clock.view === "alarms" ? "day" : "alarms"
+                    }
                 }
                 Glyph {
                     text: AgendaStore.syncing ? "sync" : "calendar_month"
@@ -915,6 +1027,232 @@ Item {
                     }
                 }
             }
+
+            // YASB's alarms, to add, turn off or delete, and its timers, to start, pause or cancel
+            ColumnLayout {
+                Layout.preferredWidth: 7 * clock.dayWidth
+                visible: clock.view === "alarms"
+                spacing: 6
+
+                Text {
+                    text: qsTr("Alarms")
+                    color: clock.textColor
+                    font.family: clock.popupFont.family
+                    font.pixelSize: 12
+                    font.weight: 600
+                }
+
+                Repeater {
+                    model: alarmClock.alarms
+
+                    delegate: RowLayout {
+                        id: alarmRow
+
+                        required property var modelData
+
+                        Layout.fillWidth: true
+                        spacing: 6
+                        opacity: modelData.on ? 1 : 0.55
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            Text {
+                                text: clock.minuteText(alarmRow.modelData.hour * 60 + alarmRow.modelData.minute)
+                                color: clock.textColor
+                                font.family: clock.popupFont.family
+                                font.pixelSize: 16
+                                font.weight: 600
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                text: [alarmRow.modelData.name, clock.daysText(alarmRow.modelData.days),
+                                    alarmRow.modelData.snoozedUntil > 0 ? qsTr("snoozed until %1").arg(Qt.formatTime(new Date(alarmRow.modelData.snoozedUntil), clock.timeFormat)) : ""]
+                                    .filter(part => part).join(" · ")
+                            }
+                        }
+                        Chip {
+                            text: alarmRow.modelData.on ? qsTr("On") : qsTr("Off")
+                            picked: alarmRow.modelData.on
+                            onClicked: alarmClock.turnAlarm(alarmRow.modelData.id, !alarmRow.modelData.on)
+                        }
+                        Glyph {
+                            text: "delete"
+                            label: qsTr("Delete")
+                            onClicked: alarmClock.removeAlarm(alarmRow.modelData.id)
+                        }
+                    }
+                }
+
+                Caption {
+                    visible: alarmClock.alarms.length === 0
+                    text: qsTr("No alarms")
+                    color: clock.tertiaryColor
+                }
+
+                // A new alarm: its time, a name and the days it rings
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Field {
+                        id: alarmTimeField
+
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: 80
+                        placeholderText: clock.use24Hour ? "7:30" : "7:30 am"
+                        horizontalAlignment: Text.AlignHCenter
+                        Keys.onReturnPressed: addAlarmButton.clicked()
+                    }
+                    Field {
+                        id: alarmNameField
+
+                        placeholderText: qsTr("Name")
+                        Keys.onReturnPressed: addAlarmButton.clicked()
+                    }
+                    Glyph {
+                        id: addAlarmButton
+
+                        text: "add_alarm"
+                        color: clock.accentColor
+                        label: qsTr("Add the alarm")
+                        onClicked: {
+                            if (clock.addAlarm(alarmTimeField.text, alarmNameField.text)) {
+                                alarmTimeField.clear()
+                                alarmNameField.clear()
+                            }
+                        }
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Repeater {
+                        model: 7
+
+                        delegate: Chip {
+                            required property int index
+
+                            text: clock.shortDay(index)
+                            picked: clock.alarmDays.includes(index)
+                            onClicked: clock.alarmDays = picked ? clock.alarmDays.filter(day => day !== index)
+                                : clock.alarmDays.concat([index])
+                        }
+                    }
+                }
+
+                Text {
+                    Layout.topMargin: 6
+                    text: qsTr("Timers")
+                    color: clock.textColor
+                    font.family: clock.popupFont.family
+                    font.pixelSize: 12
+                    font.weight: 600
+                }
+
+                Repeater {
+                    model: alarmClock.timers
+
+                    delegate: RowLayout {
+                        id: timerRow
+
+                        required property var modelData
+
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            Text {
+                                text: clock.durationText(clock.timeLeft(timerRow.modelData))
+                                color: timerRow.modelData.endsAt > 0 ? clock.textColor : clock.secondaryColor
+                                font.family: clock.popupFont.family
+                                font.pixelSize: 16
+                                font.weight: 600
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                text: [timerRow.modelData.name, qsTr("of %1").arg(clock.durationText(timerRow.modelData.duration)),
+                                    timerRow.modelData.endsAt > 0 ? "" : qsTr("paused")].filter(part => part).join(" · ")
+                            }
+                        }
+                        Glyph {
+                            text: timerRow.modelData.endsAt > 0 ? "pause" : "play_arrow"
+                            label: timerRow.modelData.endsAt > 0 ? qsTr("Pause") : qsTr("Resume")
+                            onClicked: {
+                                if (timerRow.modelData.endsAt > 0)
+                                    alarmClock.pauseTimer(timerRow.modelData.id)
+                                else
+                                    alarmClock.resumeTimer(timerRow.modelData.id)
+                            }
+                        }
+                        Glyph {
+                            text: "close"
+                            label: qsTr("Cancel")
+                            onClicked: alarmClock.cancelTimer(timerRow.modelData.id)
+                        }
+                    }
+                }
+
+                // A new timer: a few lengths, or minutes written in
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Repeater {
+                        model: [1, 5, 10, 15, 25, 60]
+
+                        delegate: Chip {
+                            required property int modelData
+
+                            text: modelData < 60 ? qsTr("%1 min").arg(modelData) : qsTr("1 hour")
+                            onClicked: alarmClock.runTimer(modelData * 60, "")
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Field {
+                        id: timerField
+
+                        placeholderText: qsTr("Minutes, or 1:30 for 1 h 30")
+                        Keys.onReturnPressed: startTimerButton.clicked()
+                    }
+                    Glyph {
+                        id: startTimerButton
+
+                        text: "timer"
+                        color: clock.accentColor
+                        label: qsTr("Start the timer")
+                        onClicked: {
+                            // "25" is minutes, "1:30" hours and minutes
+                            const m = /^\s*(?:(\d+):)?(\d+)\s*$/.exec(timerField.text)
+                            const minutes = m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : 0
+                            if (minutes <= 0) {
+                                clock.message = qsTr("Write the minutes, like 20 or 1:30")
+                                return
+                            }
+                            alarmClock.runTimer(minutes * 60, "")
+                            timerField.clear()
+                            clock.message = ""
+                        }
+                    }
+                }
+
+                Caption {
+                    Layout.fillWidth: true
+                    visible: clock.message !== ""
+                    text: clock.message
+                    color: clock.criticalColor
+                    wrapMode: Text.Wrap
+                }
+            }
         }
     }
 
@@ -944,13 +1282,14 @@ Item {
             width: 6
             height: 6
             radius: 3
-            visible: clock.soon !== null
-            color: clock.colorOf(clock.soon?.color ?? 0)
+            visible: clock.soon !== null || !!alarmClock.ringing
+            color: alarmClock.ringing ? clock.accentColor : clock.colorOf(clock.soon?.color ?? 0)
         }
     }
 
-    ToolTip.visible: clock.soon !== null && pillHover.hovered
-    ToolTip.text: clock.soon ? `${clock.soon.title} · ${Qt.formatTime(new Date(clock.soon.start), clock.timeFormat)}` : ""
+    ToolTip.visible: (clock.soon !== null || !!alarmClock.ringing) && pillHover.hovered
+    ToolTip.text: alarmClock.ringing ? (alarmClock.ringing.name || (alarmClock.ringing.kind === "timer" ? qsTr("Time's up") : qsTr("Alarm")))
+        : clock.soon ? `${clock.soon.title} · ${Qt.formatTime(new Date(clock.soon.start), clock.timeFormat)}` : ""
     ToolTip.delay: 300
 
     HoverHandler {

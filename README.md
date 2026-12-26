@@ -30,6 +30,7 @@ A thin frame around your screen, panels that grow out of it, and colours taken f
   launcher's panel or under the workspaces, as the guide's settings say; right-click one, or the active window, for
   its details.
 - 🪟 **Active window** – icon and title, with a live thumbnail on hover.
+- 💿 **Media widget** – optional bar pill with the active track, a spinning vinyl cover and a radial audio visualizer on hover (off by default, under Apps & taskbar in the guide's settings).
 - 🔊 **Status pill** – sound and microphone, network, Bluetooth (hidden without an adapter), battery and
   notifications, each with its own panel.
 - 📊 **Dashboard** – hover the top edge for an overview, media with synced lyrics ([lrclib](https://lrclib.net)),

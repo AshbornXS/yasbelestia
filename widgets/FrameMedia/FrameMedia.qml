@@ -6,6 +6,7 @@ import QtQuick.Effects
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
+import "../FrameWelcome"
 
 Item {
     id: root
@@ -22,15 +23,16 @@ Item {
     property color accentColor: theme.colors.accent
 
     readonly property bool isVertical: Boolean(bar.vertical)
+    property bool popoutOpen: false
 
-    implicitWidth: pill.implicitWidth
-    implicitHeight: pill.implicitHeight
-    visible: player.available && player.title !== ""
+    implicitWidth: visible ? pill.implicitWidth : 0
+    implicitHeight: visible ? pill.implicitHeight : 0
+    visible: ThemeSettings.mediaWidget && player.available && player.title !== ""
 
     NowPlaying {
         id: player
-        // Poll every second only while visible and playing; back off to 30s when idle/hidden (min allowed is 50ms)
-        positionInterval: (root.visible && player.playing) ? 1000 : 30000
+        // Poll every second only while visible, playing, and time is shown (horizontal bar or open popout)
+        positionInterval: root.visible && player.playing && (!root.isVertical || root.popoutOpen) ? 1000 : 30000
     }
 
     Process {
@@ -109,21 +111,7 @@ Item {
                 duration: 14000
                 loops: Animation.Infinite
                 running: disc.spinning && root.visible
-                paused: !player.playing
-            }
-
-            Image {
-                id: coverImg
-                anchors.fill: parent
-                visible: false
-                asynchronous: true
-                source: player.thumbnail
-                sourceSize: Qt.size(
-                    Math.max(1, Math.ceil(disc.discSize * disc.dpr)),
-                    Math.max(1, Math.ceil(disc.discSize * disc.dpr))
-                )
-                fillMode: Image.PreserveAspectCrop
-                smooth: true
+                paused: running && !player.playing
             }
 
             Rectangle {
@@ -134,12 +122,26 @@ Item {
                 layer.enabled: true
             }
 
-            MultiEffect {
+            Image {
+                id: coverImg
                 anchors.fill: parent
                 visible: disc.hasCover
-                source: coverImg
-                maskEnabled: true
-                maskSource: circleMask
+                asynchronous: true
+                source: player.thumbnail
+                sourceSize: Qt.size(
+                    Math.max(1, Math.ceil(disc.discSize * disc.dpr)),
+                    Math.max(1, Math.ceil(disc.discSize * disc.dpr))
+                )
+                fillMode: Image.PreserveAspectCrop
+                smooth: true
+                layer.enabled: visible
+                layer.smooth: true
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: circleMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1
+                }
             }
 
             Rectangle {
@@ -251,7 +253,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: player.title || "No Media"
+                            text: player.title || qsTr("No Media")
                             font.family: root.theme.popup.font.family
                             font.pixelSize: 11
                             font.bold: true
@@ -380,6 +382,9 @@ Item {
             id: popoutRoot
             implicitWidth: 445
             implicitHeight: Math.max(185, popoutRow.implicitHeight + 16)
+
+            Component.onCompleted: root.popoutOpen = true
+            Component.onDestruction: root.popoutOpen = false
 
             RowLayout {
                 id: popoutRow
@@ -511,7 +516,7 @@ Item {
                             Text {
                                 id: popupTitleText
                                 width: parent.width
-                                text: player.title || "No Media"
+                                text: player.title || qsTr("No Media")
                                 font.family: root.theme.popup.font.family
                                 font.pixelSize: 16
                                 font.bold: true
@@ -536,7 +541,7 @@ Item {
                                 const parts = []
                                 if (player.artist) parts.push(player.artist)
                                 if (player.albumTitle) parts.push(player.albumTitle)
-                                return parts.join(" • ") || "Unknown Artist"
+                                return parts.join(" • ") || qsTr("Unknown Artist")
                             }
                             font.family: root.theme.popup.font.family
                             font.pixelSize: 11

@@ -55,6 +55,8 @@ QtObject {
     property var komorebiWith: ["whkd"]
     // The launcher also opens when the pointer rests on the bottom edge's middle
     property bool launcherOnHover: false
+    // Optional media widget on the bar
+    property bool mediaWidget: false
     // What the bottom edge's middle opens: launcher (the search), favorites (the pinned apps) or both
     property string bottomPanel: "both"
     // The pinned apps in order, each { id: the app's id in Windows, icon: an image's URL, "" for the app's own }
@@ -84,7 +86,7 @@ QtObject {
         // Colours & wallpaper
         "schemeMode", "scheme", "wallpaperSource", "wallpaperFolder", "wallpaperLayout", "wallpaperTransition",
         // Apps & taskbar
-        "appBar", "appBarFavorites", "appBarOpen", "bottomPanel", "launcherOnHover", "hideTaskbar", "favorites",
+        "appBar", "appBarFavorites", "appBarOpen", "bottomPanel", "launcherOnHover", "mediaWidget", "hideTaskbar", "favorites",
         // Workspaces
         "workspaceIcons", "hideEmptyWorkspaces", "virtualDesktops", "komorebiWith",
         // General

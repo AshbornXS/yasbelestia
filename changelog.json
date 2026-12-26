@@ -3,6 +3,7 @@
     "version": 4,
     "date": "2026-12-20",
     "changes": [
+      "An optional media widget on the bar with a spinning vinyl cover and radial audio visualizer on hover, turned on under Apps & taskbar in the guide's settings",
       "Works with the newest YASB: the account comes from its User service, Bluetooth from its new device list and the fonts load from where they were installed",
       "A new wallpaper picker drawn on the screen over a bar joined to the bottom one: angled slices in a strip, a grid, a wall that keeps each picture's shape or a honeycomb, with a search, favourites, filters by folder, by Wallpaper Engine and your pictures and by main colour, renaming and deleting your picture files, and each wallpaper on every screen or the one you pick",
       "Wallhaven's pictures in the picker, to set or save with yours, filtered by category, sorting, ratio, smallest size and colour, sharp once you stop on one and kept on disk",

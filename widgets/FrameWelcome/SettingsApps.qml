@@ -44,6 +44,11 @@ ColumnLayout {
         description: qsTr("Besides a click on the bottom edge's middle and %1.").arg(apps.guide.keyText(ThemeSettings.launcherHotkey))
         key: "launcherOnHover"
     }
+    Setting {
+        title: qsTr("Media widget")
+        description: qsTr("Shows the current track on the bar, with a vinyl player and audio visualizer on hover.")
+        key: "mediaWidget"
+    }
     // The frame takes the taskbar's place
     Setting {
         title: qsTr("Windows' taskbar")

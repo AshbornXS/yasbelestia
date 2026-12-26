@@ -379,6 +379,9 @@ Item {
                                 anchors.fill: parent
                                 visible: picture.status === Image.Ready
                                 layer.enabled: visible
+                                // The whole menu is scaled to fit the screen: at twice the size the edge stays round
+                                layer.textureSize: Qt.size(width * 2, height * 2)
+                                layer.smooth: true
                                 layer.effect: MultiEffect {
                                     maskEnabled: true
                                     maskSource: circle
@@ -403,6 +406,7 @@ Item {
                                     radius: width / 2
                                     visible: false
                                     layer.enabled: true
+                                    layer.textureSize: Qt.size(width * 2, height * 2)
                                 }
                             }
                         }

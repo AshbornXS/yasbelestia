@@ -8,8 +8,41 @@
 #                    ({ key: { a, c } }); c is red, orange, yellow, green, cyan, blue, purple, pink, light or dark
 #   -Cache <url> -Size <w>x<h> -To <file>  saves a Wallhaven picture shrunk to cover that size as a JPEG, keeps the
 #                    newest 300 in that file's folder, and prints the file
+#   -UnSpan          Windows' fit from Span back to Fill, left by Wallpaper Engine; prints whether it changed
+#   -SetOn <n|file|n|file...>  sets each file as Windows' wallpaper on screen n, by Windows' numbers, without a
+#                    transition; for Wallpaper Engine's previews, shown under its wallpapers while they change
 param([string]$Folder, [switch]$Where, [string]$Download, [string]$Rename, [string]$To, [string]$Delete, [string]$Analyse,
-    [string]$Cache, [string]$Size)
+    [string]$Cache, [string]$Size, [switch]$UnSpan, [string]$SetOn)
+
+if ($UnSpan -or $SetOn) {
+    Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+[ComImport, Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IDesktopWallpaperFit {
+    void SetWallpaper(IntPtr monitor, IntPtr wallpaper); IntPtr GetWallpaper(IntPtr monitor);
+    IntPtr GetMonitorDevicePathAt(uint index); uint GetMonitorDevicePathCount();
+    void GetMonitorRECT(IntPtr monitor, IntPtr rect); void SetBackgroundColor(uint color); uint GetBackgroundColor();
+    void SetPosition(int position); int GetPosition();
+}
+[ComImport, Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD")] public class DesktopWallpaperFit {}
+public static class WallpaperFit {
+    // DWPOS_SPAN (5) to DWPOS_FILL (4)
+    public static bool UnSpan() { var d = (IDesktopWallpaperFit)new DesktopWallpaperFit(); if (d.GetPosition() != 5) return false; d.SetPosition(4); return true; }
+    public static void Set(uint index, string path) {
+        var d = (IDesktopWallpaperFit)new DesktopWallpaperFit();
+        IntPtr monitor = d.GetMonitorDevicePathAt(index), file = Marshal.StringToHGlobalUni(path);
+        try { d.SetWallpaper(monitor, file); } finally { Marshal.FreeHGlobal(file); Marshal.FreeCoTaskMem(monitor); }
+    }
+}
+"@
+    if ($SetOn) {
+        $parts = $SetOn -split '\|'
+        for ($i = 0; $i + 1 -lt $parts.Count; $i += 2) {
+            if (Test-Path -LiteralPath $parts[$i + 1]) { try { [WallpaperFit]::Set([uint32]$parts[$i], $parts[$i + 1]) } catch {} }
+        }
+    } else { [WallpaperFit]::UnSpan() }
+    exit
+}
 
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'

@@ -693,9 +693,13 @@ Item {
         } else {
             savedIndex = -1
             const project = engineItems.find(e => e.folder === item.key)?.project ?? ""
-            runEngine(setter, ["-control", "openWallpaper", "-file", project], false)
-            if (coversMain)
-                recolour(item.preview)
+            // When Engine isn't running, its preview goes under it as Windows' wallpaper first, so Engine starts over
+            // that instead of an older wallpaper; not while it runs, as Windows' wallpaper changing under it flickers.
+            // FrameWallpaperSync recolours from the preview once Engine saves it as shown
+            const pairs = targetMonitors().map(m => m + "|" + item.preview).join("|")
+            runEngine(setter, ["-control", "openWallpaper", "-file", project], false, false, "",
+                "if (-not (Get-Process wallpaper32, wallpaper64 -ErrorAction SilentlyContinue)) { & '"
+                + filesScript.replace(/'/g, "''") + "' -SetOn '" + pairs.replace(/'/g, "''") + "' }")
             const now = Object.assign({}, selected)
             for (const m of targetMonitors())
                 now["Monitor" + m] = item.key
@@ -712,11 +716,15 @@ Item {
     // Runs wallpaper64.exe with these arguments once for each target screen. wallpaper64.exe starts Wallpaper Engine
     // when it isn't running and returns before it is done: `ifRunning` skips it then, and gives it a moment to let go
     // of the desktop before Windows' wallpaper is set under it
-    function runEngine(process: var, args: var, ifRunning: bool) {
+    // `everyScreen` runs it on all of them, whatever the target; each with -monitor, as Engine ignores
+    // closeWallpaper without one. `afterwards` is more PowerShell run after it, only when it ran; `before` before it
+    function runEngine(process: var, args: var, ifRunning: bool, everyScreen: bool, afterwards: string, before = "") {
         const quote = text => "'" + String(text).replace(/'/g, "''") + "'"
         const exe = quote(engine + "/wallpaper64.exe")
-        const run = targetMonitors().map(m => `& ${exe} ${args.map(quote).join(" ")} -monitor ${m}`).join("; ")
-        process.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ifRunning
+        const monitors = everyScreen ? screenList().map((screen, i) => i) : targetMonitors()
+        const run = (before ? before + "; " : "") + monitors.map(m => `& ${exe} ${args.map(quote).join(" ")} -monitor ${m}`).join("; ")
+            + (afterwards ? "; " + afterwards : "")
+        process.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ifRunning
             ? `if (Get-Process wallpaper32, wallpaper64 -ErrorAction SilentlyContinue) { ${run}; Start-Sleep -Milliseconds 800 }`
             : run]
         process.run()
@@ -731,11 +739,20 @@ Item {
         downloader.run()
     }
 
-    // A picture file: with Wallpaper Engine, it stops on those screens first, so Windows' wallpaper shows
+    // A picture file: with Wallpaper Engine, it closes on every screen first, even for a picture on one screen. Left on
+    // another, Engine paints its own picture of all the screens over Windows' wallpaper, black where it stopped, again
+    // and again
     function setPicture(path: string) {
         if (engineMode) {
             closer.path = path
-            runEngine(closer, ["-control", "closeWallpaper"], true)
+            selected = {}
+            // Then Engine quits, once it has saved that no screen has a wallpaper: left running with none, it greys
+            // the desktop after a while, and its CLI has no quit. Opening one of its wallpapers starts it again.
+            // It leaves Windows' fit at Span for its picture of all the screens; the picture set next would stretch
+            // over them, so Span goes back to Fill. Any other fit was picked by the user and stays
+            runEngine(closer, ["-control", "closeWallpaper"], true, true,
+                "Start-Sleep -Milliseconds 800; Stop-Process -Name wallpaper32, wallpaper64 -ErrorAction SilentlyContinue; "
+                + "& '" + filesScript.replace(/'/g, "''") + "' -UnSpan | Out-Null")
         } else {
             place(path)
         }

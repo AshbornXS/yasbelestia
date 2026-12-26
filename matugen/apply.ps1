@@ -1,8 +1,8 @@
 # Colours YASB (and tacky-borders) from the current Windows wallpaper with matugen.
 # FrameWallpaperSync runs it when the wallpaper changes, and the guide's settings and the launcher when a new Material You
 # scheme or mode is picked; each passes -Scheme and -Mode, which the theme's settings keep.
-# FrameWallpapers passes -Image, the picked wallpaper's preview, to recolour at once instead of waiting the ~6 s
-# Wallpaper Engine takes to update Windows' wallpaper (which then recolours again from the real picture).
+# FrameWallpapers passes -Image, the picked picture, to recolour at once; FrameWallpaperSync passes a Wallpaper Engine
+# project's preview, as Engine's "Override wallpaper" may be off and then never sets Windows' wallpaper.
 param([string]$Scheme = 'scheme-smart', [string]$Mode = 'dark', [string]$Image)
 
 $s = $Scheme

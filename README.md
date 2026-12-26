@@ -31,18 +31,20 @@ A thin frame around your screen, panels that grow out of it, and colours taken f
   its details.
 - 🪟 **Active window** – icon and title, with a live thumbnail on hover.
 - 💿 **Media widget** – optional bar pill with the active track, a spinning vinyl cover and a radial audio visualizer on hover (off by default, under Apps & taskbar in the guide's settings).
-- 🔊 **Status pill** – sound and microphone, network, Bluetooth (hidden without an adapter), battery and
-  notifications, each with its own panel.
+- 🔊 **Status pill** – sound and microphone, network, Bluetooth (hidden without an adapter), battery, Logitech
+  devices' batteries (hidden without one) and notifications, each with its own panel.
 - 📊 **Dashboard** – hover the top edge for an overview, media with synced lyrics ([lrclib](https://lrclib.net)),
   performance graphs with your disks' space and health, and the weather.
 - 🎛️ **Right edge** – notification toasts, a volume/brightness OSD, a session menu and a utilities panel with a control
-  centre like Windows' quick settings (tiles and the battery), updates (Windows, winget, Scoop and the theme),
+  centre like Windows' quick settings (tiles with energy saver and the Recycle Bin, the battery with its last day and
+  the apps that drew on it), updates (Windows, winget, Scoop and the theme),
   power mode and a Pomodoro timer.
 - 🔎 **Launcher** – `Alt+Space` or a click on the bottom edge's middle: apps with their icons, `/` files, `=` maths, `>` system
   commands, `?` the web, and `:` the theme's actions (colour scheme, dark or light), under the app bar, with favourites
   you pin and your own icons if you like; the guide's settings show the search, the app bar or both.
 - 📅 **Agenda** – the clock's calendar keeps your events, with times, repeats, reminders and colours, shows Google's or
-  any calendar from its iCal link, imports and exports `.ics` files, and puts a dot on the clock before an event.
+  any calendar from its iCal link, imports and exports `.ics` files, and puts a dot on the clock before an event. Its
+  alarm button holds YASB's alarms and timers.
 - 📝 **Notes and tasks** – hover the top edge's right end: quick notes to pin or edit in place, and tasks to tick
   off, shared with the Notes and Todo addons.
 - 🌄 **Wallpapers** – a picker for pictures in your folders or a [Wallpaper Engine](https://www.wallpaperengine.io)
@@ -173,15 +175,18 @@ Windows only gives the processor's sensors to administrators. With [PawnIO](http
 
 ask for administrator rights once, download [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)'s
 library (a pinned release, checked by its SHA256), copy it and the script to `%ProgramFiles%\yasbelestia` and register
-a startup task that runs the script as SYSTEM. It writes the temperature, clock, voltage and power of the CPU (Intel or
-AMD), the GPU (NVIDIA, AMD or Intel) and each disk's temperature and wear to `sensors.json` there for the dashboard, every two seconds; it opens no port.
-`-Uninstall` removes both. Without it the dashboard shows what YASB reads: the CPU's clock, the GPU's temperature
-and power, and an NVIDIA card's clock.
+a startup task that runs the script as SYSTEM. It writes the CPU's temperature, voltage and power (Intel or AMD) to
+`sensors.json` there every two seconds while the dashboard is open, and reads nothing otherwise; it opens no port.
+`-Uninstall` removes both. Everything else comes from YASB itself, with nothing to install: the CPU's usage and clock,
+the GPU's usage, memory, temperature and fan (NVIDIA and AMD) and power (NVIDIA), and the disks' temperature, health,
+data written and hours on.
 
 ## 🎨 Colours
 
-[FrameWallpaperSync](widgets/FrameWallpaperSync/FrameWallpaperSync.qml) watches Windows' wallpaper (Wallpaper Engine
-sets it to a picture of what it shows) and runs [matugen/apply.ps1](matugen/apply.ps1):
+[FrameWallpaperSync](widgets/FrameWallpaperSync/FrameWallpaperSync.qml) watches Windows' wallpaper, or for a Wallpaper
+Engine wallpaper on the main screen its project's preview, and runs [matugen/apply.ps1](matugen/apply.ps1). Wallpaper
+Engine's *Override wallpaper* setting can stay off: on some setups it rewrites Windows' wallpaper every few seconds and
+the desktop flickers.
 
 | Template | Writes |
 |---|---|
@@ -214,8 +219,7 @@ Each widget's options are the properties at the top of its QML file.
   tasks
 - [skwd-wall](https://github.com/liixini/skwd-wall) by liixini (MIT): the idea of the wallpaper picker's slices,
   favourites and Wallhaven search
-- [Drives](https://github.com/avodahrwx/yasb-addons-drives) by avodahrwx (MIT): `drives.ps1` and the disks' warning
-  levels
+- [Drives](https://github.com/avodahrwx/yasb-addons-drives) by avodahrwx (MIT): the disks' warning levels
 - [Rubik](https://github.com/googlefonts/rubik) (SIL Open Font License 1.1) and
   [Material Symbols](https://github.com/google/material-design-icons) (Apache License 2.0), both by Google
 - [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (Mozilla Public License 2.0),

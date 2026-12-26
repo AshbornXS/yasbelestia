@@ -9,6 +9,7 @@ import Yasb.Bar
 import Yasb.Themes
 import "../../layouts"
 import "../FrameWelcome"
+import "../FrameDashboard" as Dashboard
 
 // Caelestia's utilities: a control centre like Windows' quick settings (tiles and the battery), the power
 // mode and a Pomodoro timer in a panel that grows out of the lower end of a side bar while the
@@ -80,6 +81,21 @@ Item {
 
     BatteryMonitor {
         id: battery
+    }
+
+    // Read only while the panel is open: the battery's last hours and the apps that drew on it, and the Recycle Bin
+    Loader {
+        id: batteryHistory
+
+        active: drawer.visible && battery.available
+        sourceComponent: BatteryHistory {}
+    }
+
+    Loader {
+        id: bin
+
+        active: drawer.visible
+        sourceComponent: RecycleBin {}
     }
 
     WindowsTheme {
@@ -341,14 +357,28 @@ Item {
         property bool on: false
         signal clicked
 
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        Layout.alignment: Qt.AlignTop
+        // Its place among the shown tiles, row by row, pages of tilePages.perPage
+        readonly property int order: {
+            let n = 0
+            for (const other of parent?.children ?? []) {
+                if (other === tile)
+                    break
+                if (other.visible)
+                    n++
+            }
+            return n
+        }
+        readonly property int slot: order % tilePages.perPage
+
+        x: Math.floor(order / tilePages.perPage) * tilePages.pageWidth
+            + slot % tilePages.columns * (tilePages.cellWidth + tilePages.spacing)
+        y: Math.floor(slot / tilePages.columns) * (tilePages.rowHeight + tilePages.spacing)
+        width: tilePages.cellWidth
         spacing: 4
 
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 48
+            implicitHeight: 42
             radius: 12
             color: tile.on ? (tileHover.hovered ? Qt.lighter(utilities.onColor, 1.1) : utilities.onColor)
                 : tileHover.hovered ? utilities.theme.colors.controlHover : utilities.offColor
@@ -391,8 +421,8 @@ Item {
             Layout.fillWidth: true
             Layout.topMargin: -3
             horizontalAlignment: Text.AlignHCenter
-            visible: tile.status !== ""
-            text: tile.status
+            // A blank line without one, so every tile is as tall and the rows line up
+            text: tile.status || " "
             elide: Text.ElideRight
             color: utilities.secondaryColor
             font.pixelSize: 10
@@ -427,88 +457,200 @@ Item {
                     anchors.margins: 14
                     spacing: 14
 
-                    GridLayout {
-                        Layout.fillWidth: true
-                        columns: 3
-                        columnSpacing: 10
-                        rowSpacing: 10
+                    // The tiles, four by two a page; the wheel, a drag or the dots below turn the pages. Hidden tiles
+                    // leave no gap: each takes the next place (Tile.order)
+                    Item {
+                        id: tilePages
 
-                        Tile {
-                            visible: wifi.available
-                            glyph: wifi.enabled ? "wifi" : "wifi_off"
-                            name: qsTr("Wi-Fi")
-                            status: !wifi.enabled ? qsTr("Off") : network.primary?.kind === "wifi" ? network.primary.ssid : qsTr("Not connected")
-                            on: wifi.enabled
-                            onClicked: wifi.setEnabled(!wifi.enabled)
+                        readonly property int columns: 4
+                        readonly property int perPage: 8
+                        readonly property real spacing: 8
+                        readonly property real cellWidth: (width - (columns - 1) * spacing) / columns
+                        readonly property real pageWidth: width + 2 * spacing
+                        readonly property real rowHeight: tileStrip.children[0]?.implicitHeight ?? 70
+                        readonly property int shown: {
+                            let n = 0
+                            for (const t of tileStrip.children)
+                                if (t.visible)
+                                    n++
+                            return n
                         }
-                        Tile {
-                            glyph: bluetooth.radioOn ? "bluetooth" : "bluetooth_disabled"
-                            name: qsTr("Bluetooth")
-                            status: !bluetooth.radioOn ? qsTr("Off")
-                                : (bluetooth.connected[0] ?? qsTr("On"))
-                            on: bluetooth.radioOn
-                            onClicked: bluetooth.setRadio(!bluetooth.radioOn)
+                        readonly property int pages: Math.max(1, Math.ceil(shown / perPage))
+                        property int page: 0
+                        readonly property int current: Math.min(page, pages - 1)
+                        property real wheel: 0
+
+                        function turn(by: int) {
+                            page = Math.max(0, Math.min(pages - 1, current + by))
                         }
-                        Tile {
-                            visible: dnd.available
-                            glyph: "do_not_disturb_on"
-                            name: qsTr("Do not disturb")
-                            // FrameToasts keeps Windows on "priority" to hide its banners; "alarms only" silences
-                            // the toasts too
-                            on: dnd.status === "alarms"
-                            status: on ? qsTr("On") : qsTr("Off")
-                            onClicked: dnd.setStatus(on ? "priority" : "alarms")
-                        }
-                        Tile {
-                            visible: microphone.available
-                            glyph: microphone.muted ? "mic_off" : "mic"
-                            name: qsTr("Microphone")
-                            status: microphone.muted ? qsTr("Muted") : qsTr("On")
-                            on: !microphone.muted
-                            onClicked: microphone.toggleMute()
-                        }
-                        Tile {
-                            glyph: windowsTheme.dark ? "dark_mode" : "light_mode"
-                            name: qsTr("Dark mode")
-                            status: windowsTheme.dark ? qsTr("On") : qsTr("Off")
-                            on: windowsTheme.dark
-                            onClicked: windowsTheme.toggle()
-                        }
-                        Tile {
-                            glyph: "screen_record"
-                            name: qsTr("Record")
-                            on: utilities.recorder === "obs" ? obs.item?.recording?.active ?? false : utilities.recording
-                            status: on ? qsTr("Recording") : utilities.recorder === "obs" ? "OBS" : "NVIDIA"
-                            onClicked: {
-                                if (utilities.recorder === "obs") {
-                                    obs.item?.toggleRecord()
-                                    return
+
+                        Layout.fillWidth: true
+                        implicitHeight: 2 * rowHeight + spacing
+                        clip: true
+
+                        Item {
+                            id: tileStrip
+
+                            height: parent.height
+                            x: -tilePages.current * tilePages.pageWidth + (pageDrag.active ? pageDrag.translation.x : 0)
+
+                            Behavior on x {
+                                enabled: !pageDrag.active
+                                NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
+                            }
+
+                            Tile {
+                                visible: wifi.available
+                                glyph: wifi.enabled ? "wifi" : "wifi_off"
+                                name: qsTr("Wi-Fi")
+                                status: !wifi.enabled ? qsTr("Off") : network.primary?.kind === "wifi" ? network.primary.ssid : qsTr("Not connected")
+                                on: wifi.enabled
+                                onClicked: wifi.setEnabled(!wifi.enabled)
+                            }
+                            Tile {
+                                glyph: bluetooth.radioOn ? "bluetooth" : "bluetooth_disabled"
+                                name: qsTr("Bluetooth")
+                                status: !bluetooth.radioOn ? qsTr("Off")
+                                    : (bluetooth.connected[0] ?? qsTr("On"))
+                                on: bluetooth.radioOn
+                                onClicked: bluetooth.setRadio(!bluetooth.radioOn)
+                            }
+                            Tile {
+                                visible: dnd.available
+                                glyph: "do_not_disturb_on"
+                                name: qsTr("Do not disturb")
+                                // FrameToasts keeps Windows on "priority" to hide its banners; "alarms only" silences
+                                // the toasts too
+                                on: dnd.status === "alarms"
+                                status: on ? qsTr("On") : qsTr("Off")
+                                onClicked: dnd.setStatus(on ? "priority" : "alarms")
+                            }
+                            Tile {
+                                visible: microphone.available
+                                glyph: microphone.muted ? "mic_off" : "mic"
+                                name: qsTr("Microphone")
+                                status: microphone.muted ? qsTr("Muted") : qsTr("On")
+                                on: !microphone.muted
+                                onClicked: microphone.toggleMute()
+                            }
+                            Tile {
+                                glyph: windowsTheme.dark ? "dark_mode" : "light_mode"
+                                name: qsTr("Dark mode")
+                                status: windowsTheme.dark ? qsTr("On") : qsTr("Off")
+                                on: windowsTheme.dark
+                                onClicked: windowsTheme.toggle()
+                            }
+                            Tile {
+                                glyph: "energy_savings_leaf"
+                                name: qsTr("Energy saver")
+                                status: EnergySaver.active ? qsTr("On") : qsTr("Off")
+                                on: EnergySaver.active
+                                onClicked: EnergySaver.setActive(!EnergySaver.active)
+                            }
+                            Tile {
+                                glyph: "coffee"
+                                name: qsTr("Keep awake")
+                                status: awake.running ? qsTr("On") : qsTr("Off")
+                                on: awake.running
+                                onClicked: awake.running ? awake.kill() : awake.run()
+                            }
+                            Tile {
+                                glyph: "screenshot_region"
+                                name: qsTr("Screenshot")
+                                onClicked: {
+                                    drawer.close()
+                                    snip.start()
                                 }
-                                utilities.recording = !utilities.recording
-                                recordKeys.run()
+                            }
+                            Tile {
+                                glyph: "screen_record"
+                                name: qsTr("Record")
+                                on: utilities.recorder === "obs" ? obs.item?.recording?.active ?? false : utilities.recording
+                                status: on ? qsTr("Recording") : utilities.recorder === "obs" ? "OBS" : "NVIDIA"
+                                onClicked: {
+                                    if (utilities.recorder === "obs") {
+                                        obs.item?.toggleRecord()
+                                        return
+                                    }
+                                    utilities.recording = !utilities.recording
+                                    recordKeys.run()
+                                }
+                            }
+                            // Windows asks before it empties the bin
+                            Tile {
+                                readonly property int count: bin.item?.itemCount ?? 0
+                                readonly property real bytes: bin.item?.sizeBytes ?? 0
+
+                                glyph: "delete"
+                                name: qsTr("Recycle Bin")
+                                status: count === 0 ? qsTr("Empty") : qsTr("%1 · %2").arg(count)
+                                    .arg(bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + " GB" : Math.ceil(bytes / 1e6) + " MB")
+                                onClicked: if (count > 0) bin.item.empty()
+                            }
+                            Tile {
+                                glyph: "settings"
+                                name: qsTr("Settings")
+                                onClicked: {
+                                    drawer.close()
+                                    settings.start()
+                                }
                             }
                         }
-                        Tile {
-                            glyph: "coffee"
-                            name: qsTr("Keep awake")
-                            status: awake.running ? qsTr("On") : qsTr("Off")
-                            on: awake.running
-                            onClicked: awake.running ? awake.kill() : awake.run()
-                        }
-                        Tile {
-                            glyph: "screenshot_region"
-                            name: qsTr("Screenshot")
-                            onClicked: {
-                                drawer.close()
-                                snip.start()
+
+                        WheelHandler {
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                            onWheel: event => {
+                                const delta = Math.abs(event.angleDelta.y) >= Math.abs(event.angleDelta.x)
+                                    ? event.angleDelta.y : event.angleDelta.x
+                                // A reversed scroll starts over, so it never turns the page back first
+                                tilePages.wheel = Math.sign(delta) === Math.sign(tilePages.wheel) ? tilePages.wheel + delta : delta
+                                if (Math.abs(tilePages.wheel) >= 120) {
+                                    tilePages.turn(tilePages.wheel < 0 ? 1 : -1)
+                                    tilePages.wheel = 0
+                                }
                             }
                         }
-                        Tile {
-                            glyph: "settings"
-                            name: qsTr("Settings")
-                            onClicked: {
-                                drawer.close()
-                                settings.start()
+                        DragHandler {
+                            id: pageDrag
+
+                            target: null
+                            xAxis.enabled: true
+                            yAxis.enabled: false
+                            enabled: tilePages.pages > 1
+                            onActiveChanged: if (!active && Math.abs(translation.x) > 40)
+                                tilePages.turn(translation.x < 0 ? 1 : -1)
+                        }
+                    }
+
+                    // The page dots
+                    Row {
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.topMargin: -6
+                        visible: tilePages.pages > 1
+                        spacing: 6
+
+                        Repeater {
+                            model: tilePages.pages
+
+                            delegate: Rectangle {
+                                required property int index
+
+                                width: index === tilePages.current ? 16 : 6
+                                height: 6
+                                radius: 3
+                                color: index === tilePages.current ? utilities.textColor
+                                    : dotHover.hovered ? utilities.secondaryColor : utilities.theme.colors.controlHover
+
+                                Behavior on width {
+                                    NumberAnimation { duration: 200 }
+                                }
+                                HoverHandler {
+                                    id: dotHover
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+                                TapHandler {
+                                    onTapped: tilePages.page = index
+                                }
                             }
                         }
                     }
@@ -531,6 +673,53 @@ Item {
                             text: battery.data.percent + "%" + (battery.data.timeNatural ? " · " + battery.data.timeNatural : "")
                             color: utilities.secondaryColor
                             font.pixelSize: 11
+                        }
+                    }
+
+                    // The last day's charge, and the apps that used the most of it
+                    // shortcut: the levels are drawn evenly spaced though Windows records them at uneven times; space
+                    // them by their stamps if the gaps look misleading
+                    Dashboard.HistoryGraph {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 40
+                        visible: battery.available && (batteryHistory.item?.levels.length ?? 0) > 1
+                        values: batteryHistory.item?.levels.map(level => level.percent) ?? []
+                        maximum: 100
+                        lineColor: utilities.onColor
+                        gridColor: utilities.theme.colors.divider
+                        grid: false
+                    }
+
+                    Repeater {
+                        model: battery.available ? (batteryHistory.item?.apps ?? []).slice(0, 3) : []
+
+                        delegate: RowLayout {
+                            id: drain
+
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Image {
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                source: drain.modelData.icon
+                                    ? drain.modelData.icon.replace(/\/\d+$/, "/" + batteryHistory.item.iconRevision) : ""
+                                sourceSize: Qt.size(32, 32)
+                                asynchronous: true
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: drain.modelData.name
+                                elide: Text.ElideRight
+                                font.pixelSize: 11
+                            }
+                            Label {
+                                text: drain.modelData.percent + "%"
+                                color: utilities.secondaryColor
+                                font.pixelSize: 11
+                            }
                         }
                     }
                 }

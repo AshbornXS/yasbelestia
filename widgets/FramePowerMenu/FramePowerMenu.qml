@@ -228,6 +228,7 @@ Item {
             Component.onCompleted: {
                 power.refresh()
                 visible = true
+                raise()
                 requestActivate()
                 fadeIn.start()
             }

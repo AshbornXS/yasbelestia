@@ -37,6 +37,7 @@ PopupWindow {
 
     Component.onCompleted: {
         show()
+        raise()
         requestActivate()
         menu.open()
     }

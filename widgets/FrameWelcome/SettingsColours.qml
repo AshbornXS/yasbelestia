@@ -139,6 +139,8 @@ ColumnLayout {
         key: "wallpaperTransition"
         options: [{ id: "circle", name: qsTr("Circle") }, { id: "circle_top", name: qsTr("Circle from the top") },
             { id: "diamond", name: qsTr("Diamond") }, { id: "split", name: qsTr("Split") }, { id: "zoom", name: qsTr("Zoom") },
-            { id: "hyperspeed", name: qsTr("Hyperspeed") }, { id: "sweep", name: qsTr("Sweep") }, { id: "", name: qsTr("None") }]
+            { id: "hyperspeed", name: qsTr("Hyperspeed") }, { id: "sweep", name: qsTr("Sweep") },
+            { id: "drops", name: qsTr("Drops") }, { id: "dive", name: qsTr("Dive") }, { id: "transform", name: qsTr("Transform") },
+            { id: "", name: qsTr("None") }]
     }
 }

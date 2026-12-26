@@ -34,7 +34,8 @@ QtObject {
     property string wallpaperFolder: ""
     // How the wallpaper picker shows them: "slices" (a carousel), "grid", "wall" or "hex" (a honeycomb)
     property string wallpaperLayout: "slices"
-    // The transition YASB plays before it sets a picture: circle, circle_top, diamond, split, zoom, hyperspeed, sweep or ""
+    // The transition YASB plays before it sets a picture: circle, circle_top, diamond, split, zoom, hyperspeed,
+    // sweep, drops, dive, transform or ""
     property string wallpaperTransition: "circle"
     // The Material You scheme and dark or light mode matugen draws the wallpaper's colours with
     property string scheme: "scheme-smart"

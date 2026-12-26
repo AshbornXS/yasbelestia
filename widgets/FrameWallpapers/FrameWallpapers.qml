@@ -147,7 +147,9 @@ Item {
     readonly property var transitions: [
         { id: "circle", name: qsTr("Circle") }, { id: "circle_top", name: qsTr("Circle from the top") },
         { id: "diamond", name: qsTr("Diamond") }, { id: "split", name: qsTr("Split") }, { id: "zoom", name: qsTr("Zoom") },
-        { id: "hyperspeed", name: qsTr("Hyperspeed") }, { id: "sweep", name: qsTr("Sweep") }, { id: "", name: qsTr("No transition") }
+        { id: "hyperspeed", name: qsTr("Hyperspeed") }, { id: "sweep", name: qsTr("Sweep") },
+        { id: "drops", name: qsTr("Drops") }, { id: "dive", name: qsTr("Dive") }, { id: "transform", name: qsTr("Transform") },
+        { id: "", name: qsTr("No transition") }
     ]
     // The colours to filter by: how each shows, and the colour Wallhaven searches for it
     readonly property var colours: [
@@ -741,7 +743,7 @@ Item {
             recolour(path)
     }
 
-    // Every screen with the transition, or only this one, which Windows sets at once
+    // Every screen, or only the picked one; both with the transition, unless Windows' fit is Span or Tile
     function place(path: string) {
         if (target === "all" || screenCount < 2)
             library.setWallpaper(path)
@@ -1667,9 +1669,9 @@ Item {
                                 picker.save()
                             }
                         }
-                        // Cycles through YASB's transitions; only pictures set on every screen have one
+                        // Cycles through YASB's transitions; pictures only, Wallpaper Engine has its own
                         Chip {
-                            visible: picker.picked?.kind !== "engine" && (picker.target === "all" || picker.screenCount < 2)
+                            visible: picker.picked?.kind !== "engine"
                             glyph: "animation"
                             text: picker.transitions.find(t => t.id === ThemeSettings.wallpaperTransition)?.name ?? ""
                             tip: qsTr("The transition before a picture is set")

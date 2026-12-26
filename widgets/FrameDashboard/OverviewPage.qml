@@ -834,7 +834,7 @@ ColumnLayout {
                         }
 
                         Meter {
-                            readonly property real temp: dashboard.sensors.gpu?.temp || monitors.item?.gpu.data.temp || 0
+                            readonly property real temp: monitors.item?.gpu.data.temp || 0
 
                             Layout.fillWidth: true
                             name: "GPU"

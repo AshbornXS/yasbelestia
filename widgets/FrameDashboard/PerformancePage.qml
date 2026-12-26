@@ -259,7 +259,7 @@ RowLayout {
         subtitle: (sensor?.name || dashboard.cpuName).trim()
         value: reading?.percent.total ?? 0
         stats: [
-            { label: qsTr("Clock"), value: `${((sensor?.clock || reading?.freq.current || 0) / 1000).toFixed(2)} GHz` },
+            { label: qsTr("Clock"), value: `${((reading?.freq.current || 0) / 1000).toFixed(2)} GHz` },
             { label: qsTr("Voltage"), value: sensor?.voltage ? `${sensor.voltage.toFixed(3)} V` : "" },
             { label: qsTr("Temperature"), value: sensor?.temp ? `${Math.round(sensor.temp)} °C` : "",
                 note: dashboard.range("cpu") },
@@ -270,20 +270,19 @@ RowLayout {
 
     Device {
         readonly property var reading: monitors.item?.gpu.data
-        readonly property var sensor: dashboard.sensors.gpu
 
         Layout.fillWidth: true
         Layout.fillHeight: true
         glyph: "developer_board"
         title: "GPU"
-        subtitle: reading?.name || sensor?.name || ""
+        subtitle: reading?.name || ""
         value: reading?.utilization ?? 0
+        // From YASB: the temperature and fan on NVIDIA and AMD cards, the power on NVIDIA's
         stats: [
-            { label: qsTr("Clock"), value: (sensor?.clock || dashboard.gpuClock) ? `${Math.round(sensor?.clock || dashboard.gpuClock)} MHz` : "" },
-            { label: qsTr("Voltage"), value: sensor?.voltage ? `${sensor.voltage.toFixed(3)} V` : "" },
-            { label: qsTr("Temperature"), value: (sensor?.temp || reading?.temp) ? `${Math.round(sensor?.temp || reading.temp)} °C` : "",
+            { label: qsTr("Temperature"), value: reading?.temp ? `${Math.round(reading.temp)} °C` : "",
                 note: dashboard.range("gpu") },
-            { label: qsTr("Power"), value: (sensor?.power || reading?.power_draw) ? `${Math.round(sensor?.power || reading.power_draw)} W` : "" },
+            { label: qsTr("Power"), value: reading?.power_draw ? `${Math.round(reading.power_draw)} W` : "" },
+            { label: qsTr("Fan"), value: reading?.fan_speed ? `${Math.round(reading.fan_speed)}%` : "" },
             { label: qsTr("Memory"), value: `${dashboard.gigabytes(reading?.mem_used ?? 0)} / ${dashboard.gigabytes(reading?.mem_total ?? 0)} GB` }
         ]
     }
@@ -347,14 +346,13 @@ RowLayout {
                 stats: [
                     { label: qsTr("Read"), value: disk.readRate != null ? dashboard.speed(disk.readRate) : "" },
                     { label: qsTr("Write"), value: disk.writeRate != null ? dashboard.speed(disk.writeRate) : "" },
-                    // The life sensors.ps1 reads, or Windows' verdict without it; what is wrong under it
-                    { label: qsTr("Health"), value: disk.life != null ? qsTr("%1%").arg(Math.round(disk.life))
-                        : disk.health === "Healthy" ? qsTr("Good") : disk.health,
+                    // The life left, and what is wrong under it
+                    { label: qsTr("Health"), value: disk.life != null ? qsTr("%1%").arg(Math.round(disk.life)) : "",
                         note: disk.reasons.map(reason => reason.text).join(" · "),
                         color: worst > 0 ? page.levelColor(worst) : undefined },
                     { label: qsTr("Temperature"), value: disk.temp != null ? `${Math.round(disk.temp)} °C` : "",
                         color: disk.temp != null && disk.temp >= disk.limits[0] ? page.levelColor(disk.temp >= disk.limits[1] ? 2 : 1) : undefined },
-                    { label: qsTr("Written"), value: disk.written != null ? page.size(disk.written * 1e9) : "" },
+                    { label: qsTr("Written"), value: disk.written != null ? page.size(disk.written) : "" },
                     { label: qsTr("Powered on"), value: disk.hours != null ? page.duration(disk.hours) : "" }
                 ]
             }
@@ -432,48 +430,43 @@ RowLayout {
         }
     }
 
-    // Each disk with its kind, Windows' health, the readings sensors.ps1 gives (temperature, life left, spare area,
-    // hours on, data written) and its volumes, each with level 0 fine, 1 warning or 2 critical and why. The levels are
-    // those of the avodahrwx.drives addon
+    // Each disk (the lettered drives YASB's Disk service gives, grouped by their disk's model) with its kind, its readings
+    // (temperature, life left, hours on, data written, speed) and its volumes, each with level 0 fine, 1 warning or 2
+    // critical and why; -1 is unknown. The levels are those of the avodahrwx.drives addon
     readonly property var disks: {
-        const data = dashboard.drives
-        if (!data)
-            return []
-        const plain = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9]/g, "")
-        const readings = (dashboard.sensors.disks ?? []).filter(reading => plain(reading.name) !== "")
-        return (data.disks ?? []).map(disk => {
-            const model = plain(disk.model)
-            const s = readings.find(reading => plain(reading.name).includes(model) || model.includes(plain(reading.name))) ?? {}
-            const kind = disk.busType === "NVMe" ? "nvme" : disk.mediaType === "HDD" ? "hdd" : "ssd"
-            const life = s.life ?? (s.used != null ? 100 - s.used : null)
-            const limits = kind === "nvme" ? [s.warnTemp || 70, s.critTemp || 80] : kind === "hdd" ? [50, 55] : [60, 70]
+        const known = value => value != null && value >= 0 ? value : null
+        const groups = {}
+        for (const drive of dashboard.drives)
+            (groups[drive.model || drive.letter] = groups[drive.model || drive.letter] ?? []).push(drive)
+        return Object.keys(groups).map(key => {
+            const drives = groups[key].sort((a, b) => a.letter.localeCompare(b.letter))
+            const first = field => known(drives.map(drive => drive[field]).find(value => known(value) !== null))
+            const type = drives[0].type
+            const temp = first("temperature")
+            const life = first("health")
+            const limit = first("temperature_limit")
+            const limits = limit !== null ? [limit - 10, limit] : type === "NVMe" ? [70, 80] : type === "HDD" ? [50, 55] : [60, 70]
             const reasons = []
-            if (disk.health === "Unhealthy")
-                reasons.push({ level: 2, text: qsTr("Windows reports it unhealthy") })
-            else if (disk.health === "Warning")
-                reasons.push({ level: 1, text: qsTr("Windows reports a problem") })
-            if (s.temp != null && s.temp >= limits[0])
-                reasons.push({ level: s.temp >= limits[1] ? 2 : 1, text: qsTr("%1 °C, hot").arg(Math.round(s.temp)) })
-            if (life != null && life < 20)
+            if (temp !== null && temp >= limits[0])
+                reasons.push({ level: temp >= limits[1] ? 2 : 1, text: qsTr("%1 °C, hot").arg(Math.round(temp)) })
+            if (life !== null && life < 20)
                 reasons.push({ level: life < 10 ? 2 : 1, text: qsTr("%1% of its life left").arg(Math.round(life)) })
-            if (s.spare != null && s.spareThreshold != null && s.spare < s.spareThreshold + 10)
-                reasons.push({ level: s.spare <= s.spareThreshold ? 2 : 1, text: qsTr("Spare area %1%").arg(Math.round(s.spare)) })
-            const volumes = (data.volumes ?? []).filter(volume => volume.disk === disk.number)
-                .sort((a, b) => a.letter.localeCompare(b.letter)).map(volume => {
-                    const used = volume.size > 0 ? (volume.size - volume.free) / volume.size * 100 : 0
-                    return Object.assign({ used: used, level: used >= 95 ? 2 : used >= 90 ? 1 : 0 }, volume)
-                })
+            const volumes = drives.map(drive => ({ letter: drive.letter, size: drive.total, free: drive.free,
+                used: drive.percent, level: drive.percent >= 95 ? 2 : drive.percent >= 90 ? 1 : 0 }))
             const total = volumes.reduce((sum, volume) => sum + volume.size, 0)
             return {
-                model: disk.model, health: disk.health, size: disk.size, volumes: volumes, reasons: reasons,
-                temp: s.temp, life: life, written: s.written, hours: s.hours, limits: limits, readRate: s.readRate, writeRate: s.writeRate,
+                model: drives[0].model || drives[0].name || `${drives[0].letter}:`, size: total, volumes: volumes, reasons: reasons,
+                temp: temp, life: life, written: first("written"), hours: first("power_on"), limits: limits,
+                readRate: drives.reduce((sum, drive) => sum + (drive.read ?? 0), 0),
+                writeRate: drives.reduce((sum, drive) => sum + (drive.write ?? 0), 0),
                 used: total > 0 ? volumes.reduce((sum, volume) => sum + volume.size - volume.free, 0) / total * 100 : 0,
-                glyph: kind === "hdd" ? "hard_drive" : "hard_drive_2",
-                kind: kind === "nvme" ? qsTr("NVMe SSD") : kind === "hdd" ? qsTr("Hard drive") : qsTr("%1 SSD").arg(disk.busType),
+                glyph: type === "HDD" ? "hard_drive" : type === "USB" || type === "SD" ? "usb" : "hard_drive_2",
+                kind: type === "NVMe" ? qsTr("NVMe SSD") : type === "HDD" ? qsTr("Hard drive") : type === "USB" ? qsTr("USB drive")
+                    : type === "SD" ? qsTr("SD card") : type,
                 level: Math.max(0, ...reasons.map(reason => reason.level), ...volumes.map(volume => volume.level)),
             }
-        // By their first letter, so C: usually comes first; disks without one last
-        }).sort((a, b) => (a.volumes[0]?.letter ?? "~").localeCompare(b.volumes[0]?.letter ?? "~") || a.model.localeCompare(b.model))
+        // By their first letter, so C: usually comes first
+        }).sort((a, b) => a.volumes[0].letter.localeCompare(b.volumes[0].letter))
     }
 
     function size(bytes: real): string {

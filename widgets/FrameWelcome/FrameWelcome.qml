@@ -1412,13 +1412,13 @@ Item {
                                         spacing: 0
 
                                         Label {
-                                            text: qsTr("Temperatures, clocks and voltages on the dashboard")
+                                            text: qsTr("The processor's temperature, voltage and power on the dashboard")
                                             font.weight: 600
                                         }
                                         Label {
                                             Layout.fillWidth: true
                                             text: !welcome.checks.pawnio ? qsTr("Needs PawnIO: winget install namazso.PawnIO")
-                                                : qsTr("Of the CPU and the GPU, Intel, AMD or NVIDIA. Runs a small task as administrator from startup with LibreHardwareMonitor's library, which only writes a file for the dashboard.")
+                                                : qsTr("Intel or AMD; the rest comes from YASB. Runs a small task as administrator from startup with LibreHardwareMonitor's library, which only writes a file for the dashboard.")
                                             color: welcome.secondaryColor
                                             font.pixelSize: 11
                                         }

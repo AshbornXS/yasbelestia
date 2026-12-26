@@ -496,27 +496,15 @@ Item {
         active: panel.visible
     }
 
-    Process {
-        command: ["nvidia-smi.exe", "--query-gpu=clocks.gr", "--format=csv,noheader,nounits"]
-        interval: 2000
-        active: panel.visible && dashboard.currentTab === 2 && !dashboard.sensors.gpu
-        onFinished: dashboard.gpuClock = parseInt(output) || 0
-        onFailed: dashboard.gpuClock = 0
-    }
+    // The lettered drives with their disk's model, speed, temperature, health, data written and hours on, from YASB's
+    // Disk service, while the performance page shows
+    readonly property var drives: diskReader.item?.drives ?? []
 
-    // The disks, their health as Windows reports it and their lettered volumes, while the performance page shows
-    readonly property string drivesScript: decodeURIComponent(Qt.resolvedUrl("drives.ps1").toString().replace("file:///", ""))
-    readonly property var drives: drivesReader.data ?? null
+    Loader {
+        id: diskReader
 
-    Process {
-        id: drivesReader
-
-        command: [(Environment.value("SystemRoot") || "C:/Windows") + "/System32/WindowsPowerShell/v1.0/powershell.exe",
-            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", dashboard.drivesScript]
-        format: "json"
-        interval: 60000
-        timeout: 20000
         active: panel.visible && dashboard.currentTab === 2
+        sourceComponent: DiskMonitor {}
     }
 
     // Read only while the dashboard shows
@@ -537,8 +525,8 @@ Item {
     property list<real> downloadHistory: []
     property list<real> uploadHistory: []
     property int historyLength: 60
-    // What sensors.ps1 reads as administrator, when it's installed: disks, and cpu and gpu, each with temp, clock, voltage and
-    // power; empty while there is no fresh reading
+    // What sensors.ps1 reads as administrator, when it's installed: the cpu's name, temp, voltage and power; empty while
+    // there is no fresh reading
     property var sensors: ({})
     readonly property string sensorsFile: "%ProgramFiles%/yasbelestia/sensors.json"
     property bool sensorsInstalled: FileStore.exists(sensorsFile)
@@ -551,8 +539,6 @@ Item {
         const known = extremes[part]
         return known ? qsTr("%1 – %2 °C").arg(Math.round(known.min)).arg(Math.round(known.max)) : ""
     }
-    // The NVIDIA card's core clock in MHz, from nvidia-smi while the performance page shows without sensors.ps1
-    property int gpuClock: 0
 
     // The parts of a detail line that have a value, joined
     function join(parts: list<string>): string {
@@ -587,25 +573,28 @@ Item {
         }
     }
 
-    // sensors.ps1's readings, only while the dashboard shows
+    // sensors.ps1's readings, and the temperatures' extremes (the gpu's from YASB), only while the dashboard shows
     Timer {
         interval: 2000
         repeat: true
-        running: dashboard.sensorsInstalled && panel.visible
+        running: panel.visible
         triggeredOnStart: true
         onTriggered: {
-            // Tells sensors.ps1 to read every two seconds; it reads nothing while the dashboard is closed
-            FileStore.write("%ProgramData%/yasbelestia/wanted", "")
-            let reading = {}
-            try {
-                reading = JSON.parse(FileStore.read(dashboard.sensorsFile) || "{}")
-            } catch (e) {
-                // Read while it was being written; the next one has it whole
+            if (dashboard.sensorsInstalled) {
+                // Tells sensors.ps1 to read every two seconds; it reads nothing while the dashboard is closed
+                FileStore.write("%ProgramData%/yasbelestia/wanted", "")
+                let reading = {}
+                try {
+                    reading = JSON.parse(FileStore.read(dashboard.sensorsFile) || "{}")
+                } catch (e) {
+                    // Read while it was being written; the next one has it whole
+                }
+                dashboard.sensors = Date.now() / 1000 - (reading.time ?? 0) < 10 ? reading : {}
             }
-            dashboard.sensors = Date.now() / 1000 - (reading.time ?? 0) < 10 ? reading : {}
             const extremes = Object.assign({}, dashboard.extremes)
+            const temps = { cpu: dashboard.sensors.cpu?.temp, gpu: monitors.item?.gpu.data.temp }
             for (const part of ["cpu", "gpu"]) {
-                const temp = dashboard.sensors[part]?.temp
+                const temp = temps[part]
                 if (!temp)
                     continue
                 const known = extremes[part] ?? { min: temp, max: temp }

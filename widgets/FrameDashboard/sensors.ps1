@@ -1,6 +1,6 @@
-# The CPU's and the GPU's temperature, clock, voltage and power, and each disk's temperature, wear and read and write speeds, for the dashboard, from LibreHardwareMonitor's library
-# (https://github.com/LibreHardwareMonitor/LibreHardwareMonitor, MPL 2.0), on Intel and AMD processors and NVIDIA,
-# AMD and Intel graphics. The processor's sensors need the PawnIO driver (https://pawnio.eu), which only opens for
+# The CPU's temperature, voltage and power, for the dashboard, from LibreHardwareMonitor's library
+# (https://github.com/LibreHardwareMonitor/LibreHardwareMonitor, MPL 2.0), on Intel and AMD processors; the rest (usage,
+# clock, the graphics card, the disks) comes from YASB's own services. These sensors need the PawnIO driver (https://pawnio.eu), which only opens for
 # administrators, so -Install downloads the library's release (pinned, checked by its SHA256), copies it and this
 # script to %ProgramFiles%\yasbelestia, where only administrators can change them, and registers a task that runs it as
 # SYSTEM from startup. It then writes sensors.json there every two seconds while the dashboard is open (it touches
@@ -72,8 +72,6 @@ trap { "$(Get-Date -Format s) $_" | Out-File -LiteralPath (Join-Path $PSScriptRo
 [Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'LibreHardwareMonitorLib.dll')) | Out-Null
 $computer = New-Object LibreHardwareMonitor.Hardware.Computer
 $computer.IsCpuEnabled = $true
-$computer.IsGpuEnabled = $true
-$computer.IsStorageEnabled = $true
 $computer.Open()
 
 # The first sensor of this type whose name is one of these, in order of preference, as LibreHardwareMonitor names
@@ -87,15 +85,6 @@ function Pick($hardware, [string]$type, [string[]]$names, [string]$fallback) {
     if ($fallback) {
         $sensor = $sensors | Where-Object Name -match $fallback | Select-Object -First 1
         if ($sensor) { return [math]::Round([double]$sensor.Value, 3) }
-    }
-    return $null
-}
-
-# The first sensor with one of these names, of any type, as LibreHardwareMonitor names a disk's
-function Named($hardware, [string[]]$names) {
-    foreach ($name in $names) {
-        $sensor = $hardware.Sensors | Where-Object { $_.Name -eq $name -and $null -ne $_.Value } | Select-Object -First 1
-        if ($sensor) { return [math]::Round([double]$sensor.Value, 1) }
     }
     return $null
 }
@@ -119,50 +108,17 @@ while ($true) {
         continue
     }
     $busy = $true
-    # Each update reads both their activity, measured since the last one, and SMART
-    $disks = @($computer.Hardware | Where-Object HardwareType -eq 'Storage' | ForEach-Object {
-                $_.Update()
-                [ordered]@{
-                    name = $_.Name
-                    temp = Named $_ 'Composite Temperature', 'Temperature'
-                    warnTemp = Named $_ 'Warning Temperature'
-                    critTemp = Named $_ 'Critical Temperature'
-                    life = Named $_ 'Life', 'Remaining Life'
-                    used = Named $_ 'Percentage Used'
-                    spare = Named $_ 'Available Spare'
-                    spareThreshold = Named $_ 'Available Spare Threshold'
-                    hours = Named $_ 'Power On Hours'
-                    written = Named $_ 'Data Written', 'Total Bytes Written'
-                    readRate = Named $_ 'Read Rate'
-                    writeRate = Named $_ 'Write Rate'
-                }
-            })
     $cpu = $computer.Hardware | Where-Object HardwareType -eq 'Cpu' | Select-Object -First 1
-    # A card of its own before the one in the processor
-    $gpu = @('GpuNvidia', 'GpuAmd', 'GpuIntel' | ForEach-Object { $type = $_; $computer.Hardware | Where-Object HardwareType -eq $type }) |
-        Select-Object -First 1
     $reading = [ordered]@{ time = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
     if ($cpu) {
         $cpu.Update()
         $reading.cpu = [ordered]@{
             name = $cpu.Name
             temp = Pick $cpu 'Temperature' 'Core (Tctl/Tdie)', 'CPU Package', 'Core (Tdie)', 'Core (Tctl)', 'Package', 'Core Average' 'Core|CPU'
-            clock = Pick $cpu 'Clock' 'Cores (Average)', 'Core #1' 'Core'
             voltage = Pick $cpu 'Voltage' 'Core (SVI2 TFN)', 'Core (SVI3 TFN)', 'CPU Core', 'Vcore', 'Core #1 VID' 'Core'
             power = Pick $cpu 'Power' 'Package', 'CPU Package' 'Package'
         }
     }
-    if ($gpu) {
-        $gpu.Update()
-        $reading.gpu = [ordered]@{
-            name = $gpu.Name
-            temp = Pick $gpu 'Temperature' 'GPU Core', 'GPU Hot Spot' 'GPU'
-            clock = Pick $gpu 'Clock' 'GPU Core' 'Core'
-            voltage = Pick $gpu 'Voltage' 'GPU Core Voltage', 'GPU Core' 'Core'
-            power = Pick $gpu 'Power' 'GPU Package', 'GPU Power', 'GPU Core' 'GPU'
-        }
-    }
-    $reading.disks = $disks
     [IO.File]::WriteAllText($out, ($reading | ConvertTo-Json -Compress -Depth 4))
     Start-Sleep -Seconds 2
 }

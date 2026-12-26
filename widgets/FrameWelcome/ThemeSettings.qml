@@ -64,6 +64,8 @@ QtObject {
     property var favorites: []
     // How long a notification card stays on the right edge, in milliseconds; 0 shows none
     property int toastTimeout: 6000
+    // What the bar's Logitech item shows: icon (the device's kind) or percent (the lowest battery)
+    property string logitechDisplay: "icon"
 
     // The newest version whose guide or notes were seen, and the guide's page to open after YASB restarted
     property int seenVersion: 0
@@ -91,7 +93,7 @@ QtObject {
         // Workspaces
         "workspaceIcons", "hideEmptyWorkspaces", "virtualDesktops", "komorebiWith",
         // General
-        "toastTimeout", "recorder", "obsPassword",
+        "toastTimeout", "logitechDisplay", "recorder", "obsPassword",
         // Shortcuts
         "launcherHotkey", "wallpapersHotkey", "sessionHotkey", "dashboardHotkey",
         // Remembered, not picked in the guide

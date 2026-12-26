@@ -6,10 +6,11 @@ import Yasb
 import Yasb.Bar
 import Yasb.Themes
 import "../FrameNotifications"
+import "../FrameWelcome"
 
-// Caelestia's status icons: sound (with the microphone), network, Bluetooth and battery stacked in one pill on a vertical bar. Each icon has
+// Caelestia's status icons: sound (with the microphone), network, Bluetooth, battery and Logitech devices' batteries stacked in one pill on a vertical bar. Each icon has
 // its own popout in the bar's shared panel (Popout.qml, via `popoutParts` in frame.qml), shown beside it. Scroll over
-// the sound icon to change the volume, click it to mute. The battery and Bluetooth hide on PCs without them;
+// the sound icon to change the volume, click it to mute. The battery, Bluetooth and Logitech hide on PCs without them;
 // FrameNotifications sits at the end of the pill with its own popout.
 Item {
     id: statusIcons
@@ -33,7 +34,7 @@ Item {
     property font iconFont
     iconFont.family: theme.bar.iconFont.family
 
-    readonly property list<Item> popoutParts: [soundPart, networkPart, bluetoothPart, batteryPart, notificationsPart]
+    readonly property list<Item> popoutParts: [soundPart, networkPart, bluetoothPart, batteryPart, logitechPart, notificationsPart]
     // Whether Windows lists a Bluetooth adapter; BluetoothMonitor reads the radio as off on PCs without one
     property bool bluetoothPresent: false
     readonly property var primary: network.primary
@@ -81,6 +82,59 @@ Item {
         id: battery
     }
 
+    // Logitech mice, keyboards and headsets with a battery. It has no interval to slow down: it only hears from them
+    // when a battery changes or a device comes or goes
+    LogitechMonitor {
+        id: logitech
+    }
+
+    // The first device's kind for the icon, and the worst state of them all for its colour
+    property string logitechKind: ""
+    property string logitechState: ""
+    // The lowest battery of the online devices that tell one, -1 when none do
+    property int logitechPercent: -1
+
+    function logitechSummary() {
+        let kind = "", worst = "", lowest = -1
+        for (let i = 0; i < logitechDevices.count; i++) {
+            const device = logitechDevices.objectAt(i)
+            if (!device)
+                continue
+            if (i === 0)
+                kind = device.kind
+            const state = !device.online ? "" : device.level === "critical" ? "critical" : device.level === "low" ? "low"
+                : device.charging ? "charging" : ""
+            if (device.online && device.percent >= 0 && (lowest < 0 || device.percent < lowest))
+                lowest = device.percent
+            if (state === "critical" || (state === "low" && worst !== "critical") || (state === "charging" && worst === ""))
+                worst = state
+        }
+        logitechKind = kind
+        logitechState = worst
+        logitechPercent = lowest
+    }
+
+    Instantiator {
+        id: logitechDevices
+
+        model: logitech.devices
+        delegate: QtObject {
+            required property string kind
+            required property string level
+            required property bool online
+            required property bool charging
+            required property int percent
+
+            onPercentChanged: Qt.callLater(statusIcons.logitechSummary)
+            onKindChanged: Qt.callLater(statusIcons.logitechSummary)
+            onLevelChanged: Qt.callLater(statusIcons.logitechSummary)
+            onOnlineChanged: Qt.callLater(statusIcons.logitechSummary)
+            onChargingChanged: Qt.callLater(statusIcons.logitechSummary)
+        }
+        onObjectAdded: Qt.callLater(statusIcons.logitechSummary)
+        onObjectRemoved: Qt.callLater(statusIcons.logitechSummary)
+    }
+
     Process {
         id: settings
     }
@@ -118,6 +172,8 @@ Item {
 
         required property string glyph
         property color tint: statusIcons.textColor
+        // Shown instead of the glyph when set
+        property string label
         property Component popout
 
         implicitWidth: statusIcons.itemSize
@@ -125,8 +181,18 @@ Item {
 
         Glyph {
             anchors.centerIn: parent
+            visible: part.label === ""
             text: part.glyph
             color: part.tint
+        }
+
+        Label {
+            anchors.centerIn: parent
+            visible: part.label !== ""
+            text: part.label
+            color: part.tint
+            font.pixelSize: 10
+            font.weight: Font.DemiBold
         }
     }
 
@@ -823,6 +889,70 @@ Item {
 
                         SettingsLink {
                             page: "batterysaver"
+                        }
+                    }
+                }
+            }
+
+            Part {
+                id: logitechPart
+
+                visible: logitech.devices.count > 0
+                glyph: ({ mouse: "mouse", trackball: "mouse", touchpad: "touchpad_mouse", keyboard: "keyboard", numpad: "keyboard",
+                    headset: "headset_mic", speaker: "speaker", microphone: "mic", webcam: "videocam", gamepad: "sports_esports",
+                    joystick: "sports_esports", "steering wheel": "sports_esports", presenter: "co_present",
+                    remote: "settings_remote" })[statusIcons.logitechKind] ?? "devices"
+                label: ThemeSettings.logitechDisplay === "percent" && statusIcons.logitechPercent >= 0
+                    ? statusIcons.logitechPercent + "%" : ""
+                tint: statusIcons.logitechState === "critical" ? statusIcons.theme.colors.critical
+                    : statusIcons.logitechState === "low" ? statusIcons.theme.colors.warning
+                    : statusIcons.logitechState === "charging" ? statusIcons.accentColor : statusIcons.textColor
+
+                popout: Component {
+                    ColumnLayout {
+                        spacing: 4
+
+                        Header {
+                            Layout.bottomMargin: 4
+                            title: "Logitech"
+                            subtitle: logitech.loading ? qsTr("Reading…") : ""
+                        }
+
+                        Repeater {
+                            model: logitech.devices
+
+                            delegate: RowLayout {
+                                id: device
+
+                                required property string name
+                                required property bool online
+                                required property int percent
+                                required property string level
+                                required property bool charging
+
+                                Layout.fillWidth: true
+                                spacing: 8
+                                opacity: online ? 1 : 0.5
+
+                                Glyph {
+                                    text: device.charging ? "battery_charging_full"
+                                        : device.level === "critical" || device.level === "low" ? "battery_alert" : "battery_full"
+                                    color: device.level === "critical" ? statusIcons.theme.colors.critical
+                                        : device.level === "low" ? statusIcons.theme.colors.warning
+                                        : device.charging ? statusIcons.accentColor : statusIcons.secondaryColor
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.maximumWidth: 220
+                                    text: device.name
+                                }
+
+                                Label {
+                                    text: !device.online ? qsTr("Off") : device.percent >= 0 ? device.percent + "%" : device.level
+                                    color: statusIcons.secondaryColor
+                                }
+                            }
                         }
                     }
                 }

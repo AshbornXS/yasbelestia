@@ -32,6 +32,12 @@ ColumnLayout {
         key: "toastTimeout"
         options: [{ id: 0, name: qsTr("Off") }, { id: 4000, name: qsTr("Short") }, { id: 6000, name: qsTr("Normal") }, { id: 10000, name: qsTr("Long") }]
     }
+    Setting {
+        title: qsTr("Logitech devices")
+        description: qsTr("What the bar shows for Logitech mice, keyboards and headsets. Percent shows the lowest battery.")
+        key: "logitechDisplay"
+        options: [{ id: "icon", name: qsTr("Icon") }, { id: "percent", name: qsTr("Battery %") }]
+    }
     // OBS is driven through its WebSocket server, which has to be turned on in OBS
     Setting {
         title: qsTr("Screen recorder")

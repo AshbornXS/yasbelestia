@@ -1,9 +1,27 @@
 [
   {
+    "version": 5,
+    "date": "2026-12-26",
+    "changes": [
+      "An optional media widget on the bar with a spinning vinyl cover and radial audio visualizer on hover, turned on under Apps & taskbar in the guide's settings",
+      "Works with YASB's newest version, whose side bars name their slots left and right",
+      "The wallpaper transition plays on every screen or just the one picked, and comes in drops, dive and transform as well",
+      "The disks' health, temperature, data written and hours on come from YASB itself, with no sensors to install",
+      "The quick settings' tiles come in pages of eight, turned with the wheel, a drag or the dots, with an energy saver tile and a Recycle Bin tile that empties it, and show the battery's last day with the apps that used it most; the status pill shows your Logitech devices' batteries while one is connected, as their icon or their lowest battery's percent",
+      "Alarms and timers in the clock's panel, from YASB: alarms on some days or once, to turn off or snooze, and timers to start, pause or cancel, with a toast when one rings",
+      "The graphics card's temperature, fan and power and the processor's clock come from YASB itself; the sensors task reads only the processor's temperature, voltage and power, so reinstall it from the guide's extras",
+      "Panels come up over every other window when they open, and notifications, the volume and the panels that open on hover stay away while a game or video fills the screen",
+      "Wallpaper Engine's wallpapers colour the theme from their preview, so its Override wallpaper setting can stay off: on some setups it rewrites Windows' wallpaper every few seconds and the desktop flickers. When Engine isn't running, the preview goes under it as it starts, in place of an older wallpaper",
+      "A picture set over Wallpaper Engine closes it on every screen and quits it, so the desktop no longer turns grey, and no longer stretches over both screens",
+      "Wallpaper Engine no longer recolours the theme over and over",
+      "Windows' taskbar stays hidden when YASB reloads",
+      "Fixes from the community: the Wi-Fi tile and switch, the power menu's round avatar, hover panels over other windows and the status pill on horizontal bars"
+    ]
+  },
+  {
     "version": 4,
     "date": "2026-12-20",
     "changes": [
-      "An optional media widget on the bar with a spinning vinyl cover and radial audio visualizer on hover, turned on under Apps & taskbar in the guide's settings",
       "Works with the newest YASB: the account comes from its User service, Bluetooth from its new device list and the fonts load from where they were installed",
       "A new wallpaper picker drawn on the screen over a bar joined to the bottom one: angled slices in a strip, a grid, a wall that keeps each picture's shape or a honeycomb, with a search, favourites, filters by folder, by Wallpaper Engine and your pictures and by main colour, renaming and deleting your picture files, and each wallpaper on every screen or the one you pick",
       "Wallhaven's pictures in the picker, to set or save with yours, filtered by category, sorting, ratio, smallest size and colour, sharp once you stop on one and kept on disk",

@@ -18,13 +18,13 @@ bars:
     hide_on_fullscreen: true
     reserve_space: true
     widgets:
-      top:
+      left:
         - FrameKomorebiControl
         - FrameKomorebi
         - FrameTaskbar
       center:
         - FrameActiveWindow
-      bottom:
+      right:
         - FrameMedia
         - FrameSystray
         - FrameStatus
@@ -64,12 +64,12 @@ bars:
       # Caelestia's right-hand panels, each grown out of this bar: new notifications pop out of its upper end,
       # hovering its middle shows the volume and brightness, its lower end the utilities; Alt+Shift+U the
       # session menu
-      top:
+      left:
         - FrameToasts
       center:
         - FrameOsd
         - FrameSession
-      bottom:
+      right:
         - FrameUtilities
   frame-bottom:
     layout: frame

@@ -492,13 +492,17 @@ Item {
         anchors.centerIn: parent
         implicitWidth: column.implicitWidth + 2 * statusIcons.padding
         implicitHeight: column.implicitHeight + 2 * statusIcons.padding
-        radius: width / 2
+        radius: Math.min(width, height) / 2
         color: statusIcons.pillColor
 
-        Column {
+        GridLayout {
             id: column
 
             anchors.centerIn: parent
+            rows: !bar.vertical ? 1 : -1
+            columns: !bar.vertical ? -1 : 1
+            rowSpacing: 0
+            columnSpacing: 0
 
             Part {
                 id: soundPart

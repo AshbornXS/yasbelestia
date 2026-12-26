@@ -154,6 +154,8 @@ PopupWindow {
             reserved = reserveFor(targetDepth)
             place()
             show()
+            // The panel doesn't take the focus, so show() alone leaves it under the window in front
+            raise()
         } else if (target !== widget) {
             back.sourceComponent = target.popout
             frontIsA = !frontIsA

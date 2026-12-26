@@ -61,6 +61,9 @@ Item {
 
     WifiNetworks {
         id: wifi
+
+        // The adapter and its switch are read only while the panel shows
+        watching: drawer.visible
     }
 
     BluetoothMonitor {

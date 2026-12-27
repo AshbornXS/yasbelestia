@@ -39,6 +39,130 @@ Item {
         popupFont.pixelSize: 12
     }
 
+    // A flashing tray icon can leave the YASB model for half a second. Keep its
+    // last image and grid cell across that gap, even while the panel is closed.
+    component TrayRows: Instantiator {
+        readonly property ListModel icons: ListModel {}
+        delegate: QtObject {
+            required property int index
+            required property int iconId
+            required property string source
+            required property string tip
+            onIndexChanged: Qt.callLater(root.syncTray)
+            onIconIdChanged: Qt.callLater(root.syncTray)
+            onSourceChanged: Qt.callLater(root.syncTray)
+            onTipChanged: Qt.callLater(root.syncTray)
+        }
+        onObjectAdded: Qt.callLater(root.syncTray)
+        onObjectRemoved: Qt.callLater(root.syncTray)
+
+        function snapshot(): var {
+            const rows = []
+            for (let i = 0; i < count; ++i) {
+                const item = objectAt(i)
+                if (item && item.source)
+                    rows.push({iconId: item.iconId, source: item.source, tip: item.tip,
+                               liveIndex: i, missingUntil: 0, alertUntil: 0})
+            }
+            return rows
+        }
+
+        function update(rows: var, live: var, now: real): real {
+            const oldIds = new Set()
+            const tips = new Set()
+            const ambiguous = new Set()
+            for (let i = 0; i < icons.count; ++i) {
+                const old = icons.get(i)
+                oldIds.add(old.iconId)
+                if (tips.has(old.tip))
+                    ambiguous.add(old.tip)
+                tips.add(old.tip)
+            }
+
+            let deadline = Infinity
+            const held = []
+            for (let i = icons.count - 1; i >= 0; --i) {
+                const old = icons.get(i)
+                let next = rows.find(row => row.iconId === old.iconId)
+                // Explorer can assign a new ID when an icon comes back. Only
+                // match a unique tooltip and never take another live icon's ID.
+                if (!next && !live.has(old.iconId) && old.tip && !ambiguous.has(old.tip)) {
+                    const candidates = rows.filter(row => row.tip === old.tip)
+                    if (candidates.length === 1 && !oldIds.has(candidates[0].iconId)) {
+                        next = candidates[0]
+                        icons.setProperty(i, "iconId", next.iconId)
+                    }
+                }
+                if (next) {
+                    next.alertUntil = old.missingUntil ? now + root.holdMs : old.alertUntil > now ? old.alertUntil : 0
+                    if (next.alertUntil)
+                        deadline = Math.min(deadline, next.alertUntil)
+                    continue
+                }
+
+                // Moving between the bar and the panel must take effect immediately.
+                const until = old.missingUntil || now + root.holdMs
+                if (live.has(old.iconId) || until <= now) {
+                    icons.remove(i)
+                    for (const item of held)
+                        --item.index
+                    continue
+                }
+                deadline = Math.min(deadline, until)
+                held.push({index: i, row: {iconId: old.iconId, source: old.source, tip: old.tip,
+                    liveIndex: -1, missingUntil: until, alertUntil: old.alertUntil}})
+            }
+            for (const item of held.reverse())
+                rows.splice(item.index, 0, item.row)
+
+            // Preserve delegates, hover and drag state when only an image changes.
+            for (let i = 0; i < rows.length; ++i) {
+                const row = rows[i]
+                let j = i
+                while (j < icons.count && icons.get(j).iconId !== row.iconId)
+                    ++j
+                if (j === icons.count)
+                    icons.insert(i, row)
+                else {
+                    if (j !== i)
+                        icons.move(j, i, 1)
+                    icons.set(i, row)
+                }
+            }
+            return deadline
+        }
+    }
+
+    readonly property int holdMs: 1300
+    TrayRows { id: barFeed; model: tray.pinnedIcons }
+    TrayRows { id: panelFeed; model: tray.unpinnedIcons }
+    // Keep the same Qt image-cache entry alive if the panel first opens mid-flash.
+    Instantiator {
+        model: panelFeed.icons
+        delegate: Image {
+            required property var model
+            visible: false
+            sourceSize: Qt.size(root.settings.iconSize * 2, root.settings.iconSize * 2)
+            source: model.source
+        }
+    }
+
+    Timer { id: expiry; onTriggered: root.syncTray() }
+
+    function syncTray() {
+        const now = Date.now()
+        const pinnedRows = barFeed.snapshot()
+        const hiddenRows = panelFeed.snapshot()
+        const live = new Set(pinnedRows.concat(hiddenRows).map(row => row.iconId))
+        const deadline = Math.min(barFeed.update(pinnedRows, live, now), panelFeed.update(hiddenRows, live, now))
+        if (isFinite(deadline)) {
+            expiry.interval = Math.max(1, deadline - now)
+            expiry.restart()
+        } else {
+            expiry.stop()
+        }
+    }
+
     // One tray icon, used on the bar and in the panel
     component TrayIcon: Item {
         id: cell
@@ -66,6 +190,19 @@ Item {
             sourceSize: Qt.size(root.settings.iconSize * 2, root.settings.iconSize * 2)
             fillMode: Image.PreserveAspectFit
             smooth: true
+        }
+
+        // A steady dot replaces the app's repeated show/hide animation.
+        Rectangle {
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Math.max(0, cell.padding - 2)
+            width: 7
+            height: 7
+            radius: 4
+            color: root.theme.colors.accent
+            border.color: root.theme.colors.background
+            visible: cell.model.alertUntil > 0 && !pin.visible
         }
 
         // Pins the icon to the bar
@@ -116,16 +253,33 @@ Item {
             }
         }
 
+        // A tap during the blank frame is valid only for this same icon.
+        readonly property bool missing: model.liveIndex < 0
+        property var pendingTap: null
+        function activate(button: int, toggle: bool) {
+            if (missing)
+                pendingTap = {id: model.iconId, button, toggle}
+            else if (toggle)
+                tray.togglePinned(model.iconId)
+            else
+                tray.click(model.iconId, button)
+        }
+        onMissingChanged: {
+            if (!missing && pendingTap) {
+                const tap = pendingTap
+                pendingTap = null
+                if (model.iconId === tap.id)
+                    activate(tap.button, tap.toggle)
+            }
+        }
+
         TapHandler {
             id: tap
 
             acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
             onTapped: (point, button) => {
                 const onPin = pin.visible && pin.contains(pin.mapFromItem(cell, tap.point.position))
-                if (button === Qt.LeftButton && (onPin || (tap.point.modifiers & Qt.ControlModifier)))
-                    tray.togglePinned(cell.model.iconId)
-                else
-                    tray.click(cell.model.iconId, button)
+                cell.activate(button, button === Qt.LeftButton && (onPin || (tap.point.modifiers & Qt.ControlModifier)))
             }
         }
 
@@ -150,19 +304,21 @@ Item {
 
     // The drop index in repeater order, including the dragged icon. Icons run by row or column
     function dropIndex(repeater: Repeater, area: Item, x: real, y: real, inColumns: bool): int {
+        let liveCount = 0
         for (let index = 0; index < repeater.count; ++index) {
             const icon = repeater.itemAt(index)
-            if (!icon)
+            if (!icon || icon.missing)
                 continue
+            liveCount = icon.model.liveIndex + 1
             const point = icon.mapFromItem(area, x, y)
             const along = inColumns ? point.y : point.x
             const across = inColumns ? point.x : point.y
             const length = inColumns ? icon.height : icon.width
             const thickness = inColumns ? icon.width : icon.height
             if (across < 0 || (across < thickness && along < length / 2))
-                return index
+                return icon.model.liveIndex
         }
-        return repeater.count
+        return liveCount
     }
 
     function dropIcon(drop: var, pinned: bool, repeater: Repeater, area: Item, inColumns: bool) {
@@ -201,7 +357,7 @@ Item {
             GridLayout {
                 id: hiddenGrid
 
-                visible: tray.unpinnedIcons.count > 0
+                visible: panelFeed.icons.count > 0
                 columns: root.settings.popoutColumns
                 rowSpacing: 0
                 columnSpacing: 0
@@ -209,7 +365,7 @@ Item {
                 Repeater {
                     id: hiddenIcons
 
-                    model: tray.unpinnedIcons
+                    model: panelFeed.icons
 
                     delegate: TrayIcon {
                         padding: root.settings.popoutCellPadding
@@ -219,7 +375,7 @@ Item {
             }
 
             Text {
-                visible: tray.unpinnedIcons.count === 0
+                visible: panelFeed.icons.count === 0
                 text: root.dragging ? "Drop here to hide it" : "No hidden icons"
                 color: root.settings.tertiaryColor
                 font.family: root.settings.popupFont.family
@@ -232,7 +388,7 @@ Item {
 
                 Layout.preferredWidth: hiddenGrid.implicitWidth
                 implicitHeight: tip.implicitHeight
-                visible: tray.unpinnedIcons.count > 0
+                visible: panelFeed.icons.count > 0
                 clip: true
 
                 Text {
@@ -308,7 +464,7 @@ Item {
         Repeater {
             id: pinnedIcons
 
-            model: tray.pinnedIcons
+            model: barFeed.icons
 
             delegate: TrayIcon {
                 Layout.alignment: Qt.AlignCenter
@@ -318,7 +474,7 @@ Item {
         // Also the hover target for the panel when no icon is pinned
         Text {
             Layout.alignment: Qt.AlignCenter
-            visible: tray.unpinnedIcons.count > 0
+            visible: panelFeed.icons.count > 0
             text: root.chevron
             color: root.theme.colors.text
             font.family: root.theme.bar.iconFont.family

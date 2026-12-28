@@ -45,9 +45,12 @@ Item {
     function formatTime(sec: real): string {
         if (isNaN(sec) || sec <= 0) return "00:00"
         const total = Math.floor(sec)
-        const m = Math.floor(total / 60)
+        const h = Math.floor(total / 3600)
+        const m = Math.floor((total % 3600) / 60)
         const s = total % 60
-        return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s
+        const mm = (m < 10 ? "0" : "") + m
+        const ss = (s < 10 ? "0" : "") + s
+        return h > 0 ? (h + ":" + mm + ":" + ss) : (mm + ":" + ss)
     }
 
     function sourceDisplayName(): string {
@@ -364,6 +367,30 @@ Item {
         implicitHeight: (barLayoutLoader.item ? barLayoutLoader.item.implicitHeight : root.itemSize) + 2 * root.padding
         radius: Math.min(implicitWidth, implicitHeight) / 2
         color: root.pillColor
+
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: function(event) {
+                const forward = event.angleDelta.y > 0
+                if (event.modifiers & Qt.ShiftModifier) {
+                    if (forward && player.canNext) player.next()
+                    else if (!forward && player.canPrevious) player.previous()
+                } else if (player.canSeek && player.duration > 0) {
+                    const delta = forward ? 5 : -5
+                    const target = Math.max(0, Math.min(player.duration, player.position + delta))
+                    player.seek(target)
+                }
+            }
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.MiddleButton
+            onTapped: {
+                if (player.sessionCount > 1) {
+                    player.switchSession(1)
+                }
+            }
+        }
 
         Loader {
             id: barLayoutLoader

@@ -14,8 +14,8 @@ Item {
     required property var audio
     required property Theme theme
 
-    implicitWidth: 455
-    implicitHeight: Math.max(196, popoutRow.implicitHeight + 16)
+    implicitWidth: 445
+    implicitHeight: Math.max(186, popoutRow.implicitHeight + 16)
     clip: true
 
     Component.onCompleted: {
@@ -590,7 +590,7 @@ Item {
                         }
                     }
 
-                    WheelHandler {
+                                        WheelHandler {
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         onWheel: function(event) {
                             rightInfoCol.triggerSessionSwitch(event.angleDelta.y > 0 ? -1 : 1)
@@ -668,6 +668,37 @@ Item {
                         return Math.max(0, Math.min(1, popoutRoot.player.position / popoutRoot.player.duration))
                     }
 
+                    // Floating timecode tooltip when hovering or scrubbing the seek bar
+                    Rectangle {
+                        visible: (seekMouseArea.containsMouse || progressTrack.isScrubbing) && popoutRoot.player.duration > 0
+                        z: 10
+                        y: -height - 4
+                        x: {
+                            const r = progressTrack.isScrubbing ? progressTrack.scrubRatio : progressTrack.hoverRatio
+                            return Math.max(0, Math.min(parent.width - width, parent.width * r - width / 2))
+                        }
+                        implicitWidth: hoverTimeText.implicitWidth + 10
+                        implicitHeight: hoverTimeText.implicitHeight + 4
+                        radius: 6
+                        color: Qt.darker(popoutRoot.root.pillColor, 1.2)
+                        border.width: 1
+                        border.color: Qt.alpha(popoutRoot.root.textColor, 0.16)
+
+                        Text {
+                            id: hoverTimeText
+                            anchors.centerIn: parent
+                            text: {
+                                const r = progressTrack.isScrubbing ? progressTrack.scrubRatio : progressTrack.hoverRatio
+                                return popoutRoot.root.formatTime(r * popoutRoot.player.duration)
+                            }
+                            font.family: popoutRoot.theme.popup.font.family
+                            font.pixelSize: 9
+                            font.bold: true
+                            font.features: ({ "tnum": 1 })
+                            color: popoutRoot.root.textColor
+                        }
+                    }
+
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width
@@ -690,35 +721,21 @@ Item {
                         Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                     }
 
-                    // YouTube-style circular thumb with subtle hover/drag halo
-                    Item {
+                    // Clean vertical rectangular thumb that grows smoothly on hover/drag
+                    Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         x: Math.max(0, Math.min(parent.width - width, parent.width * progressTrack.displayRatio - width / 2))
-                        width: progressTrack.isScrubbing ? 15 : (seekMouseArea.containsMouse ? 13 : 4)
-                        height: progressTrack.isScrubbing ? 15 : (seekMouseArea.containsMouse ? 13 : 11)
+                        width: progressTrack.isScrubbing ? 6 : (seekMouseArea.containsMouse ? 5 : 4)
+                        height: progressTrack.isScrubbing ? 16 : (seekMouseArea.containsMouse ? 15 : 11)
+                        radius: width / 2
+                        color: popoutRoot.root.accentColor
 
                         Behavior on x {
                             enabled: !progressTrack.isScrubbing
                             NumberAnimation { duration: 350; easing.type: Easing.OutCubic }
                         }
-                        Behavior on width { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                        Behavior on height { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: parent.width + 8
-                            height: parent.height + 8
-                            radius: width / 2
-                            color: Qt.alpha(popoutRoot.root.accentColor, progressTrack.isScrubbing ? 0.25 : (seekMouseArea.containsMouse ? 0.14 : 0))
-                            Behavior on color { ColorAnimation { duration: 130 } }
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: (seekMouseArea.containsMouse || progressTrack.isScrubbing) ? width / 2 : 2
-                            color: popoutRoot.root.accentColor
-                            Behavior on radius { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                        }
+                        Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                        Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                     }
 
                     MouseArea {
@@ -830,7 +847,7 @@ Item {
                     activeState: String(popoutRoot.player.repeat || "none") !== "none"
                     actionEnabled: popoutRoot.player.canRepeat
                     glyph: String(popoutRoot.player.repeat || "none") === "track" ? "repeat_one" : "repeat"
-                    onClicked: popoutRoot.player.cycleRepeat()
+                                        onClicked: popoutRoot.player.cycleRepeat()
                 }
             }
         }

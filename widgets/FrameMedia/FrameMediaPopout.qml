@@ -1,0 +1,799 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Effects
+import Yasb
+import Yasb.Themes
+
+Item {
+    id: popoutRoot
+
+    required property Item root
+    required property var player
+    required property var audio
+    required property Theme theme
+
+    implicitWidth: 455
+    implicitHeight: Math.max(196, popoutRow.implicitHeight + 16)
+    clip: true
+
+    Component.onCompleted: {
+        root.popoutOpen = true
+        rightInfoCol.lastAnimatedTitle = player.title
+    }
+
+    Component.onDestruction: {
+        root.popoutOpen = false
+    }
+
+    component MarqueeText: Item {
+        id: mq
+        property string text: ""
+        property font font
+        property color color: popoutRoot.root.textColor
+        property bool active: true
+
+        readonly property real overflow: Math.max(0, measureText.implicitWidth - width)
+        readonly property bool shouldScroll: active && overflow > 2
+
+        implicitHeight: measureText.implicitHeight
+        clip: true
+
+        onTextChanged: {
+            scrollAnim.stop()
+            scrollRow.x = 0
+            if (shouldScroll) scrollAnim.restart()
+        }
+
+        onShouldScrollChanged: {
+            if (shouldScroll) scrollAnim.restart()
+            else {
+                scrollAnim.stop()
+                scrollRow.x = 0
+            }
+        }
+
+        Text {
+            id: measureText
+            visible: false
+            text: mq.text
+            font: mq.font
+        }
+
+        Row {
+            id: scrollRow
+            spacing: 28
+            x: 0
+
+            Text {
+                text: mq.text
+                font: mq.font
+                color: mq.color
+            }
+
+            Text {
+                visible: mq.shouldScroll
+                text: mq.text
+                font: mq.font
+                color: mq.color
+            }
+        }
+
+        SequentialAnimation {
+            id: scrollAnim
+            loops: Animation.Infinite
+            running: false
+
+            PauseAnimation { duration: 1200 }
+            NumberAnimation {
+                target: scrollRow
+                property: "x"
+                from: 0
+                to: -(measureText.implicitWidth + 28)
+                duration: Math.max(2200, Math.round((measureText.implicitWidth + 28) * 28))
+                easing.type: Easing.Linear
+            }
+            ScriptAction { script: scrollRow.x = 0 }
+        }
+    }
+
+    component SpinningVinylDisc: Item {
+        id: disc
+        property int discSize: 118
+
+        readonly property real dpr: popoutRoot.Window.devicePixelRatio || 1
+        readonly property bool hasCover: popoutRoot.player.thumbnail !== "" && coverImg.status === Image.Ready
+
+        implicitWidth: discSize
+        implicitHeight: discSize
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: disc.discSize + 4
+            height: disc.discSize + 4
+            radius: width / 2
+            color: "transparent"
+            border.width: 1
+            border.color: Qt.alpha(popoutRoot.root.accentColor, 0.5)
+        }
+
+        Item {
+            id: rotatingContainer
+            width: disc.discSize
+            height: disc.discSize
+            anchors.centerIn: parent
+
+            Loader {
+                active: popoutRoot.visible
+                sourceComponent: RotationAnimator {
+                    target: rotatingContainer
+                    from: 0
+                    to: 360
+                    duration: 14000
+                    loops: Animation.Infinite
+                    running: popoutRoot.visible && popoutRoot.root.visible
+                    paused: running && !popoutRoot.player.playing
+                }
+            }
+
+            Rectangle {
+                id: circleMask
+                anchors.fill: parent
+                radius: width / 2
+                visible: false
+                layer.enabled: true
+            }
+
+            Image {
+                id: coverImg
+                anchors.fill: parent
+                visible: disc.hasCover
+                asynchronous: true
+                source: popoutRoot.player.thumbnail
+                sourceSize: Qt.size(
+                    Math.max(1, Math.ceil(disc.discSize * disc.dpr)),
+                    Math.max(1, Math.ceil(disc.discSize * disc.dpr))
+                )
+                fillMode: Image.PreserveAspectCrop
+                smooth: true
+                layer.enabled: visible
+                layer.smooth: true
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: circleMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: width / 2
+                visible: !disc.hasCover
+                color: popoutRoot.root.buttonColor
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "music_note"
+                    font.family: popoutRoot.theme.bar.iconFont.family
+                    font.pixelSize: disc.discSize * 0.5
+                    color: popoutRoot.root.textColor
+                }
+            }
+
+            // Subtle inner vinyl label ring
+            Rectangle {
+                width: Math.max(22, disc.discSize * 0.28)
+                height: width
+                radius: width / 2
+                anchors.centerIn: parent
+                color: "transparent"
+                border.width: 1
+                border.color: Qt.alpha(popoutRoot.root.textColor, 0.2)
+            }
+
+            // Center spindle hole
+            Rectangle {
+                width: Math.max(8, disc.discSize * 0.11)
+                height: width
+                radius: width / 2
+                anchors.centerIn: parent
+                color: popoutRoot.root.pillColor
+                border.width: 1
+                border.color: Qt.alpha(popoutRoot.root.textColor, 0.25)
+            }
+        }
+    }
+
+    component PopoutControlBtn: Rectangle {
+        id: btn
+        required property string glyph
+        property int btnSize: 32
+        property int iconSize: 18
+        property bool highlighted: false
+        property bool transparentBg: false
+        property bool activeState: false
+        property bool actionEnabled: true
+        signal clicked
+
+        width: btnSize
+        height: btnSize
+        radius: highlighted ? (popoutRoot.player.playing ? 12 : height / 2) : height / 2
+        scale: actionEnabled ? (hoverHandler.hovered ? 1.05 : 1.0) : 0.92
+        opacity: actionEnabled ? 1.0 : 0.36
+
+        Behavior on radius { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: 160 } }
+
+        color: {
+            if (!actionEnabled) {
+                if (highlighted) return popoutRoot.root.accentColor
+                if (activeState) return Qt.alpha(popoutRoot.root.accentColor, 0.18)
+                return transparentBg ? "transparent" : popoutRoot.root.buttonColor
+            }
+            if (highlighted) return hoverHandler.hovered ? Qt.lighter(popoutRoot.root.accentColor, 1.15) : popoutRoot.root.accentColor
+            if (activeState) return hoverHandler.hovered ? Qt.alpha(popoutRoot.root.accentColor, 0.28) : Qt.alpha(popoutRoot.root.accentColor, 0.18)
+            if (transparentBg) return hoverHandler.hovered ? Qt.alpha(popoutRoot.root.textColor, 0.1) : "transparent"
+            return hoverHandler.hovered ? Qt.alpha(popoutRoot.root.accentColor, 0.22) : popoutRoot.root.buttonColor
+        }
+
+        Text {
+            anchors.centerIn: parent
+            text: btn.glyph
+            font.family: popoutRoot.theme.bar.iconFont.family
+            font.pixelSize: btn.iconSize
+            color: {
+                if (btn.highlighted) return popoutRoot.root.pillColor
+                if (btn.activeState || (btn.actionEnabled && hoverHandler.hovered)) return popoutRoot.root.accentColor
+                return popoutRoot.root.textColor
+            }
+            Behavior on color { ColorAnimation { duration: 160 } }
+        }
+
+        HoverHandler {
+            id: hoverHandler
+            enabled: btn.actionEnabled
+            cursorShape: btn.actionEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        }
+
+        TapHandler {
+            enabled: btn.actionEnabled
+            gesturePolicy: TapHandler.ReleaseWithinBounds
+            onTapped: btn.clicked()
+        }
+    }
+
+    RowLayout {
+        id: popoutRow
+        anchors.fill: parent
+        anchors.margins: 8
+        spacing: 18
+
+        // Left: spinning vinyl disc surrounded by a single-Canvas radial visualizer
+        Item {
+            id: visualizerContainer
+            readonly property int discDiameter: 118
+            Layout.preferredWidth: 164
+            Layout.preferredHeight: 164
+            Layout.alignment: Qt.AlignVCenter
+            opacity: rightInfoCol.trackFade * rightInfoCol.sessionFade
+            scale: rightInfoCol.sessionScale
+            transform: Translate { x: rightInfoCol.trackSlideX; y: rightInfoCol.sessionSlideY }
+
+            AudioLevels {
+                id: visualizer
+                bands: 44
+                running: popoutRoot.visible
+                onLevelsChanged: radialCanvas.requestPaint()
+                onPlayingChanged: radialCanvas.requestPaint()
+            }
+
+            Canvas {
+                id: radialCanvas
+                anchors.fill: parent
+
+                onVisibleChanged: {
+                    if (visible) radialCanvas.requestPaint()
+                }
+
+                Connections {
+                    target: popoutRoot.root
+                    function onAccentColorChanged() { radialCanvas.requestPaint() }
+                }
+
+                Connections {
+                    target: popoutRoot.player
+                    function onPlayingChanged() { radialCanvas.requestPaint() }
+                    function onTitleChanged() { radialCanvas.requestPaint() }
+                    function onAppIdChanged() { radialCanvas.requestPaint() }
+                }
+
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    const cx = width / 2
+                    const cy = height / 2
+                    const innerR = visualizerContainer.discDiameter / 2 + 5
+                    const count = visualizer.bands
+                    const step = (Math.PI * 2) / count
+                    const isAudible = popoutRoot.player.playing
+
+                    ctx.lineWidth = 2.5
+                    ctx.lineCap = "round"
+
+                    for (let i = 0; i < count; i++) {
+                        const level = isAudible ? (visualizer.levels[i] ?? 0) : 0
+                        const barLen = 2.5 + level * 15
+                        const angle = i * step - Math.PI / 2
+                        const cosA = Math.cos(angle)
+                        const sinA = Math.sin(angle)
+
+                        ctx.strokeStyle = Qt.alpha(popoutRoot.root.accentColor, isAudible ? (0.35 + 0.65 * level) : 0.28)
+                        ctx.beginPath()
+                        ctx.moveTo(cx + cosA * innerR, cy + sinA * innerR)
+                        ctx.lineTo(cx + cosA * (innerR + barLen), cy + sinA * (innerR + barLen))
+                        ctx.stroke()
+                    }
+                }
+            }
+
+            SpinningVinylDisc {
+                anchors.centerIn: parent
+                discSize: visualizerContainer.discDiameter
+                opacity: rightInfoCol.pendingAction ? 0.45 : (popoutRoot.player.playing ? 1.0 : 0.72)
+                Behavior on opacity { NumberAnimation { duration: 160 } }
+            }
+
+            // Loading spinner overlay while waiting for remote player (e.g. Spotify Connect)
+            Item {
+                id: discSpinner
+                anchors.centerIn: parent
+                width: 34
+                height: 34
+                visible: opacity > 0.01
+                opacity: rightInfoCol.pendingAction ? 1.0 : 0.0
+                Behavior on opacity { NumberAnimation { duration: 140 } }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: Qt.alpha(popoutRoot.root.pillColor, 0.85)
+                    border.width: 2
+                    border.color: Qt.alpha(popoutRoot.root.textColor, 0.15)
+                }
+
+                Canvas {
+                    id: spinnerArc
+                    anchors.fill: parent
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.strokeStyle = popoutRoot.root.accentColor
+                        ctx.lineWidth = 2.5
+                        ctx.lineCap = "round"
+                        ctx.beginPath()
+                        ctx.arc(width / 2, height / 2, width / 2 - 2, -Math.PI / 2, Math.PI * 0.65)
+                        ctx.stroke()
+                    }
+                    Connections {
+                        target: popoutRoot.root
+                        function onAccentColorChanged() { spinnerArc.requestPaint() }
+                    }
+                }
+
+                RotationAnimator on rotation {
+                    from: 0
+                    to: 360
+                    duration: 750
+                    loops: Animation.Infinite
+                    running: discSpinner.visible
+                }
+            }
+        }
+
+        // Right column: source badge, session switcher, track info, progress, app volume, controls
+        ColumnLayout {
+            id: rightInfoCol
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 7
+
+            property real sessionSlideY: 0
+            property real sessionFade: 1.0
+            property real sessionScale: 1.0
+            property real trackSlideX: 0
+            property real trackFade: 1.0
+            property int pendingTrackDir: 1
+            property int activeTrackDir: 1
+            property string lastAnimatedTitle: ""
+            property bool pendingAction: false
+
+            Timer {
+                id: pendingTimeout
+                interval: 2500
+                onTriggered: rightInfoCol.pendingAction = false
+            }
+
+            function requestTrackSwitch(dir: int) {
+                pendingTrackDir = dir
+                pendingAction = true
+                pendingTimeout.restart()
+                if (dir > 0) popoutRoot.player.next()
+                else popoutRoot.player.previous()
+            }
+
+            function requestPlayPause() {
+                pendingAction = true
+                pendingTimeout.restart()
+                popoutRoot.player.playPause()
+            }
+
+            Connections {
+                target: popoutRoot.player
+                function onPlayingChanged() {
+                    rightInfoCol.pendingAction = false
+                    pendingTimeout.stop()
+                }
+                function onTitleChanged() {
+                    rightInfoCol.pendingAction = false
+                    pendingTimeout.stop()
+                    if (!popoutRoot.visible || sessionSlideAnim.running) return
+                    if (popoutRoot.player.title === "" || popoutRoot.player.title === rightInfoCol.lastAnimatedTitle) return
+                    rightInfoCol.lastAnimatedTitle = popoutRoot.player.title
+                    rightInfoCol.activeTrackDir = rightInfoCol.pendingTrackDir
+                    rightInfoCol.pendingTrackDir = 1
+                    trackSlideAnim.restart()
+                }
+            }
+
+            SequentialAnimation {
+                id: trackSlideAnim
+                ScriptAction {
+                    script: {
+                        rightInfoCol.trackSlideX = rightInfoCol.activeTrackDir * 24
+                        rightInfoCol.trackFade = 0.0
+                    }
+                }
+                ParallelAnimation {
+                    NumberAnimation {
+                        target: rightInfoCol
+                        property: "trackSlideX"
+                        to: 0
+                        duration: 220
+                        easing.type: Easing.OutQuint
+                    }
+                    NumberAnimation {
+                        target: rightInfoCol
+                        property: "trackFade"
+                        to: 1.0
+                        duration: 200
+                        easing.type: Easing.OutCubic
+                    }
+                }
+            }
+
+            function triggerSessionSwitch(dir: int) {
+                popoutRoot.root.sessionSwitchDir = dir
+                popoutRoot.player.switchSession(dir)
+                sessionSlideAnim.restart()
+            }
+
+            SequentialAnimation {
+                id: sessionSlideAnim
+                ScriptAction {
+                    script: {
+                        rightInfoCol.sessionSlideY = -popoutRoot.root.sessionSwitchDir * 14
+                        rightInfoCol.sessionFade = 0.25
+                        rightInfoCol.sessionScale = 0.98
+                    }
+                }
+                ParallelAnimation {
+                    NumberAnimation {
+                        target: rightInfoCol
+                        property: "sessionSlideY"
+                        to: 0
+                        duration: 180
+                        easing.type: Easing.OutQuint
+                    }
+                    NumberAnimation {
+                        target: rightInfoCol
+                        property: "sessionFade"
+                        to: 1.0
+                        duration: 160
+                        easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: rightInfoCol
+                        property: "sessionScale"
+                        to: 1.0
+                        duration: 180
+                        easing.type: Easing.OutQuint
+                    }
+                }
+                ScriptAction {
+                    script: {
+                        popoutRoot.root.sessionSwitchDir = 0
+                    }
+                }
+            }
+
+            // Top row: source badge + compact session switcher chip
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                Rectangle {
+                    opacity: rightInfoCol.sessionFade
+                    transform: Translate { y: rightInfoCol.sessionSlideY }
+                    height: 24
+                    implicitWidth: Math.min(160, sourceBadgeRow.implicitWidth + 16)
+                    radius: 12
+                    color: Qt.alpha(popoutRoot.root.textColor, 0.08)
+
+                    RowLayout {
+                        id: sourceBadgeRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        Text {
+                            text: "album"
+                            font.family: popoutRoot.theme.bar.iconFont.family
+                            font.pixelSize: 13
+                            color: popoutRoot.root.accentColor
+                        }
+
+                        Text {
+                            text: popoutRoot.root.sourceDisplayName()
+                            font.family: popoutRoot.theme.popup.font.family
+                            font.pixelSize: 11
+                            font.bold: true
+                            Layout.maximumWidth: 120
+                            elide: Text.ElideRight
+                            color: popoutRoot.root.textColor
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+            }
+
+            // Track title (with marquee) and artist
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+                opacity: rightInfoCol.trackFade * rightInfoCol.sessionFade
+                transform: Translate { x: rightInfoCol.trackSlideX; y: rightInfoCol.sessionSlideY }
+
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: popupTitleMarquee.implicitHeight
+                    height: popupTitleMarquee.implicitHeight
+
+                    MarqueeText {
+                        id: popupTitleMarquee
+                        width: parent.width
+                        text: popoutRoot.player.title || qsTr("No Media")
+                        font.family: popoutRoot.theme.popup.font.family
+                        font.pixelSize: 16
+                        font.bold: true
+                        color: popupTitleArea.containsMouse ? popoutRoot.root.accentColor : popoutRoot.root.textColor
+                        active: popupTitleArea.containsMouse || popoutRoot.player.playing
+                    }
+
+                    MouseArea {
+                        id: popupTitleArea
+                        anchors.fill: parent
+                        z: 5
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: popoutRoot.root.openPlayerApp()
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: {
+                        const parts = []
+                        if (popoutRoot.player.artist) parts.push(popoutRoot.player.artist)
+                        if (popoutRoot.player.albumTitle) parts.push(popoutRoot.player.albumTitle)
+                        return parts.join(" • ") || qsTr("Unknown Artist")
+                    }
+                    font.family: popoutRoot.theme.popup.font.family
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                    color: popoutRoot.root.secondaryColor
+                }
+            }
+
+            // Progress bar with hover timecode tooltip, smooth progression & YouTube-style circular thumb
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+                opacity: rightInfoCol.trackFade
+                transform: Translate { x: rightInfoCol.trackSlideX }
+
+                Item {
+                    id: progressTrack
+                    Layout.fillWidth: true
+                    height: 16
+
+                    readonly property bool isScrubbing: seekMouseArea.pressed
+                    property real scrubRatio: 0
+                    property real hoverRatio: 0
+                    readonly property real displayRatio: {
+                        if (isScrubbing) return scrubRatio
+                        if (popoutRoot.player.duration <= 0) return 0
+                        return Math.max(0, Math.min(1, popoutRoot.player.position / popoutRoot.player.duration))
+                    }
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        height: (seekMouseArea.containsMouse || progressTrack.isScrubbing) ? 5 : 3
+                        radius: height / 2
+                        color: Qt.alpha(popoutRoot.root.textColor, 0.16)
+                        Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                    }
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width * progressTrack.displayRatio
+                        height: (seekMouseArea.containsMouse || progressTrack.isScrubbing) ? 6 : 4
+                        radius: height / 2
+                        color: popoutRoot.root.accentColor
+                        Behavior on width {
+                            enabled: !progressTrack.isScrubbing
+                            NumberAnimation { duration: 350; easing.type: Easing.OutCubic }
+                        }
+                        Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                    }
+
+                    // YouTube-style circular thumb with subtle hover/drag halo
+                    Item {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: Math.max(0, Math.min(parent.width - width, parent.width * progressTrack.displayRatio - width / 2))
+                        width: progressTrack.isScrubbing ? 15 : (seekMouseArea.containsMouse ? 13 : 4)
+                        height: progressTrack.isScrubbing ? 15 : (seekMouseArea.containsMouse ? 13 : 11)
+
+                        Behavior on x {
+                            enabled: !progressTrack.isScrubbing
+                            NumberAnimation { duration: 350; easing.type: Easing.OutCubic }
+                        }
+                        Behavior on width { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                        Behavior on height { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: parent.width + 8
+                            height: parent.height + 8
+                            radius: width / 2
+                            color: Qt.alpha(popoutRoot.root.accentColor, progressTrack.isScrubbing ? 0.25 : (seekMouseArea.containsMouse ? 0.14 : 0))
+                            Behavior on color { ColorAnimation { duration: 130 } }
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: (seekMouseArea.containsMouse || progressTrack.isScrubbing) ? width / 2 : 2
+                            color: popoutRoot.root.accentColor
+                            Behavior on radius { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                        }
+                    }
+
+                    MouseArea {
+                        id: seekMouseArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        enabled: popoutRoot.player.canSeek && popoutRoot.player.duration > 0
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+                        function ratioFromX(mx: real): real {
+                            return Math.max(0, Math.min(1, mx / Math.max(1, width)))
+                        }
+
+                        onEntered: progressTrack.hoverRatio = ratioFromX(mouseX)
+
+                        onPressed: function(mouse) {
+                            progressTrack.scrubRatio = ratioFromX(mouse.x)
+                        }
+
+                        onPositionChanged: function(mouse) {
+                            const r = ratioFromX(mouse.x)
+                            progressTrack.hoverRatio = r
+                            if (pressed) {
+                                progressTrack.scrubRatio = r
+                            }
+                        }
+
+                        onReleased: function(mouse) {
+                            const finalRatio = ratioFromX(mouse.x)
+                            progressTrack.scrubRatio = finalRatio
+                            if (popoutRoot.player.duration > 0 && popoutRoot.player.canSeek) {
+                                popoutRoot.player.seek(popoutRoot.player.duration * finalRatio)
+                            }
+                        }
+                    }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: elapsedText.implicitHeight
+
+                    Text {
+                        id: elapsedText
+                        anchors.left: parent.left
+                        text: popoutRoot.root.formatTime(progressTrack.isScrubbing ? (progressTrack.scrubRatio * popoutRoot.player.duration) : popoutRoot.player.position)
+                        font.family: popoutRoot.theme.popup.font.family
+                        font.pixelSize: 10
+                        font.features: ({ "tnum": 1 })
+                        color: popoutRoot.root.secondaryColor
+                    }
+
+                    Text {
+                        anchors.right: parent.right
+                        text: popoutRoot.root.formatTime(popoutRoot.player.duration)
+                        font.family: popoutRoot.theme.popup.font.family
+                        font.pixelSize: 10
+                        font.features: ({ "tnum": 1 })
+                        color: popoutRoot.root.secondaryColor
+                    }
+                }
+            }
+
+            // Bottom row of playback control buttons
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: 12
+
+                PopoutControlBtn {
+                    btnSize: 28
+                    iconSize: 15
+                    transparentBg: true
+                    activeState: popoutRoot.player.shuffle
+                    actionEnabled: popoutRoot.player.canShuffle
+                    glyph: "shuffle"
+                    onClicked: popoutRoot.player.toggleShuffle()
+                }
+
+                PopoutControlBtn {
+                    btnSize: 32
+                    iconSize: 18
+                    transparentBg: true
+                    actionEnabled: popoutRoot.player.canPrevious
+                    glyph: "skip_previous"
+                    onClicked: rightInfoCol.requestTrackSwitch(-1)
+                }
+
+                PopoutControlBtn {
+                    btnSize: 38
+                    iconSize: 20
+                    highlighted: true
+                    actionEnabled: popoutRoot.player.canPlayPause
+                    glyph: popoutRoot.player.playing ? "pause" : "play_arrow"
+                    onClicked: rightInfoCol.requestPlayPause()
+                }
+
+                PopoutControlBtn {
+                    btnSize: 32
+                    iconSize: 18
+                    transparentBg: true
+                    actionEnabled: popoutRoot.player.canNext
+                    glyph: "skip_next"
+                    onClicked: rightInfoCol.requestTrackSwitch(1)
+                }
+
+                PopoutControlBtn {
+                    btnSize: 28
+                    iconSize: 15
+                    transparentBg: true
+                    activeState: String(popoutRoot.player.repeat || "none") !== "none"
+                    actionEnabled: popoutRoot.player.canRepeat
+                    glyph: String(popoutRoot.player.repeat || "none") === "track" ? "repeat_one" : "repeat"
+                    onClicked: popoutRoot.player.cycleRepeat()
+                }
+            }
+        }
+    }
+}

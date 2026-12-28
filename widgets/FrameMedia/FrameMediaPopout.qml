@@ -558,6 +558,45 @@ Item {
                 }
 
                 Item { Layout.fillWidth: true }
+
+                // Compact circular session switcher chip (visible when 2+ media players are open)
+                Rectangle {
+                    visible: popoutRoot.player.sessionCount > 1
+                    width: 24
+                    height: 24
+                    radius: 12
+                    color: switchChipArea.containsMouse
+                           ? Qt.alpha(popoutRoot.root.accentColor, 0.22)
+                           : Qt.alpha(popoutRoot.root.textColor, 0.08)
+
+                    Behavior on color { ColorAnimation { duration: 140 } }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "swap_vert"
+                        font.family: popoutRoot.theme.bar.iconFont.family
+                        font.pixelSize: 15
+                        color: switchChipArea.containsMouse ? popoutRoot.root.accentColor : popoutRoot.root.textColor
+                    }
+
+                    MouseArea {
+                        id: switchChipArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: function(mouse) {
+                            rightInfoCol.triggerSessionSwitch(mouse.button === Qt.RightButton ? -1 : 1)
+                        }
+                    }
+
+                    WheelHandler {
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: function(event) {
+                            rightInfoCol.triggerSessionSwitch(event.angleDelta.y > 0 ? -1 : 1)
+                        }
+                    }
+                }
             }
 
             // Track title (with marquee) and artist

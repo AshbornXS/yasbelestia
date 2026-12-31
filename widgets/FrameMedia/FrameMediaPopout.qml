@@ -37,6 +37,14 @@ Item {
         output.refreshApps()
     }
 
+    Timer {
+        id: appAudioRefreshTimer
+        interval: 3000
+        repeat: true
+        running: popoutRoot.visible && Boolean(popoutRoot.host && popoutRoot.host.visible) && !volDragArea.pressed
+        onTriggered: if (popoutRoot.output) popoutRoot.output.refreshApps()
+    }
+
     Component.onDestruction: {
         host.popoutOpen = false
     }
@@ -322,7 +330,7 @@ Item {
                     target: popoutRoot.mediaPlayer
                     function onPlayingChanged() { radialCanvas.requestPaint() }
                     function onTitleChanged() { radialCanvas.requestPaint() }
-                    function onAppIdChanged() { radialCanvas.requestPaint() }
+                    function onAppIdChanged() { radialCanvas.requestPaint(); popoutRoot.output.refreshApps() }
                 }
 
                 onPaint: {

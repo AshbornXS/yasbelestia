@@ -21,6 +21,7 @@ Item {
     Component.onCompleted: {
         root.popoutOpen = true
         rightInfoCol.lastAnimatedTitle = player.title
+        if (audio && typeof audio.refreshApps === "function") audio.refreshApps()
     }
 
     Component.onDestruction: {
@@ -308,7 +309,7 @@ Item {
                     target: popoutRoot.player
                     function onPlayingChanged() { radialCanvas.requestPaint() }
                     function onTitleChanged() { radialCanvas.requestPaint() }
-                    function onAppIdChanged() { radialCanvas.requestPaint() }
+                    function onAppIdChanged() { radialCanvas.requestPaint(); if (popoutRoot.audio && typeof popoutRoot.audio.refreshApps === "function") popoutRoot.audio.refreshApps() }
                 }
 
                 onPaint: {
@@ -594,6 +595,197 @@ Item {
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         onWheel: function(event) {
                             rightInfoCol.triggerSessionSwitch(event.angleDelta.y > 0 ? -1 : 1)
+                        }
+                    }
+                }
+
+                // Compact per-app volume icon chip (expands vertical slider on hover)
+                Item {
+                    id: appVolChip
+                    visible: popoutRoot.root.activeAppAudio !== null
+                    width: 24
+                    height: 24
+                    z: 20
+
+                    property int localVol: popoutRoot.root.activeAppAudio ? popoutRoot.root.activeAppAudio.volume : 100
+                    property bool localMuted: popoutRoot.root.activeAppAudio ? popoutRoot.root.activeAppAudio.muted : false
+                    property bool expanded: false
+
+                    readonly property bool pointerInside: volIconArea.containsMouse || volPopupHover.hovered || volDragArea.pressed
+
+                    onPointerInsideChanged: {
+                        if (pointerInside) {
+                            collapseTimer.stop()
+                            expanded = true
+                        } else {
+                            collapseTimer.restart()
+                        }
+                    }
+
+                    Timer {
+                        id: collapseTimer
+                        interval: 250
+                        onTriggered: if (!appVolChip.pointerInside) appVolChip.expanded = false
+                    }
+
+                    Connections {
+                        target: popoutRoot.root
+                        function onActiveAppAudioChanged() {
+                            if (popoutRoot.root.activeAppAudio) {
+                                appVolChip.localVol = popoutRoot.root.activeAppAudio.volume
+                                appVolChip.localMuted = popoutRoot.root.activeAppAudio.muted
+                            }
+                        }
+                    }
+
+                    // Top speaker button
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 12
+                        color: (volIconArea.containsMouse || appVolChip.expanded)
+                               ? Qt.alpha(popoutRoot.root.accentColor, 0.22)
+                               : Qt.alpha(popoutRoot.root.textColor, 0.08)
+
+                        Behavior on color { ColorAnimation { duration: 140 } }
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: appVolChip.localMuted || appVolChip.localVol === 0
+                                  ? "volume_off"
+                                  : (appVolChip.localVol < 50 ? "volume_down" : "volume_up")
+                            font.family: popoutRoot.theme.bar.iconFont.family
+                            font.pixelSize: 15
+                            color: appVolChip.localMuted
+                                   ? popoutRoot.root.secondaryColor
+                                   : ((volIconArea.containsMouse || appVolChip.expanded) ? popoutRoot.root.accentColor : popoutRoot.root.textColor)
+                        }
+
+                        MouseArea {
+                            id: volIconArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (!popoutRoot.root.activeAppAudio) return
+                                appVolChip.localMuted = !appVolChip.localMuted
+                                popoutRoot.audio.setAppMuted(popoutRoot.root.activeAppAudio.key, appVolChip.localMuted)
+                            }
+                        }
+
+                        WheelHandler {
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                            onWheel: function(event) {
+                                if (!popoutRoot.root.activeAppAudio) return
+                                const delta = event.angleDelta.y > 0 ? 5 : -5
+                                const pct = Math.max(0, Math.min(100, appVolChip.localVol + delta))
+                                appVolChip.localVol = pct
+                                popoutRoot.audio.setAppVolume(popoutRoot.root.activeAppAudio.key, pct)
+                            }
+                        }
+                    }
+
+                    // Hover-expanded vertical slider capsule directly below the speaker icon
+                    Rectangle {
+                        id: volDropdown
+                        anchors.top: parent.bottom
+                        anchors.topMargin: 4
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 28
+                        height: appVolChip.expanded ? 112 : 0
+                        opacity: appVolChip.expanded ? 1.0 : 0.0
+                        visible: height > 1
+                        clip: true
+                        radius: 14
+                        color: Qt.darker(popoutRoot.root.pillColor, 1.15)
+                        border.width: 1
+                        border.color: Qt.alpha(popoutRoot.root.textColor, 0.16)
+
+                        Behavior on height { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: 130 } }
+
+                        HoverHandler {
+                            id: volPopupHover
+                        }
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.topMargin: 6
+                            anchors.bottomMargin: 8
+                            spacing: 4
+
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: appVolChip.localVol + "%"
+                                font.family: popoutRoot.theme.popup.font.family
+                                font.pixelSize: 8
+                                font.bold: true
+                                font.features: ({ "tnum": 1 })
+                                color: popoutRoot.root.secondaryColor
+                            }
+
+                            Item {
+                                id: volTrack
+                                Layout.alignment: Qt.AlignHCenter
+                                Layout.fillHeight: true
+                                width: 18
+
+                                readonly property real volRatio: Math.max(0, Math.min(1, appVolChip.localVol / 100))
+
+                                Rectangle {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: 3
+                                    height: parent.height
+                                    radius: 1.5
+                                    color: Qt.alpha(popoutRoot.root.textColor, 0.18)
+                                }
+
+                                Rectangle {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    anchors.bottom: parent.bottom
+                                    width: 3
+                                    height: parent.height * volTrack.volRatio
+                                    radius: 1.5
+                                    color: appVolChip.localMuted ? popoutRoot.root.secondaryColor : popoutRoot.root.accentColor
+                                }
+
+                                Rectangle {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: Math.max(0, Math.min(parent.height - height, parent.height * (1 - volTrack.volRatio) - height / 2))
+                                    width: volDragArea.pressed ? 10 : 8
+                                    height: width
+                                    radius: width / 2
+                                    color: appVolChip.localMuted ? popoutRoot.root.secondaryColor : popoutRoot.root.accentColor
+                                }
+
+                                MouseArea {
+                                    id: volDragArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+
+                                    function updateVolFromY(my: real) {
+                                        if (!popoutRoot.root.activeAppAudio) return
+                                        const ratio = 1 - Math.max(0, Math.min(1, my / Math.max(1, height)))
+                                        const pct = Math.round(ratio * 100)
+                                        appVolChip.localVol = pct
+                                        popoutRoot.audio.setAppVolume(popoutRoot.root.activeAppAudio.key, pct)
+                                    }
+
+                                    onPressed: function(mouse) { updateVolFromY(mouse.y) }
+                                    onPositionChanged: function(mouse) { if (pressed) updateVolFromY(mouse.y) }
+                                }
+
+                                WheelHandler {
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: function(event) {
+                                        if (!popoutRoot.root.activeAppAudio) return
+                                        const delta = event.angleDelta.y > 0 ? 5 : -5
+                                        const pct = Math.max(0, Math.min(100, appVolChip.localVol + delta))
+                                        appVolChip.localVol = pct
+                                        popoutRoot.audio.setAppVolume(popoutRoot.root.activeAppAudio.key, pct)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

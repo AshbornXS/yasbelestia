@@ -14,17 +14,33 @@ Item {
     required property BarBase bar
     readonly property Theme theme: bar.theme
 
-    property int padding: 4
-    property int itemSize: 30
-    property color pillColor: theme.colors.card
-    property color buttonColor: theme.colors.hover
-    property color textColor: theme.colors.text
-    property color secondaryColor: theme.colors.textSecondary
-    property color accentColor: theme.colors.accent
+    component Settings: QtObject {
+        required property Theme theme
+
+        property int padding: 4
+        property int itemSize: 30
+        property color pillColor: theme.colors.card
+        property color buttonColor: theme.colors.hover
+        property color textColor: theme.colors.text
+        property color secondaryColor: theme.colors.textSecondary
+        property color accentColor: theme.colors.accent
+        property int iconSize: theme.bar.iconFont.pixelSize
+    }
+
+    readonly property Settings settings: Settings { theme: root.theme }
+    readonly property font barIconFont: theme.bar.iconFont
+    readonly property int padding: settings.padding
+    readonly property int itemSize: settings.itemSize
+    readonly property color pillColor: settings.pillColor
+    readonly property color buttonColor: settings.buttonColor
+    readonly property color textColor: settings.textColor
+    readonly property color secondaryColor: settings.secondaryColor
+    readonly property color accentColor: settings.accentColor
 
     readonly property bool isVertical: Boolean(bar.vertical)
     property bool popoutOpen: false
     property int sessionSwitchDir: 0
+    readonly property real devicePixelRatio: Window.window ? Window.window.devicePixelRatio : 1
 
     implicitWidth: visible ? pill.implicitWidth : 0
     implicitHeight: visible ? pill.implicitHeight : 0
@@ -36,10 +52,41 @@ Item {
         positionInterval: root.visible && player.playing && (!root.isVertical || root.popoutOpen) ? 1000 : 30000
     }
 
-    function openPlayerApp() {
-        if (typeof player.openApp === "function") {
-            player.openApp()
+    AudioOutput {
+        id: audio
+    }
+
+    readonly property var activeAppAudio: {
+        try {
+            const list = audio.apps
+            if (!list || list.length === 0) return null
+            const proc = String(player.process || "").toLowerCase()
+            const procBase = proc.replace(/\.exe$/i, "")
+            const appN = String(player.appName || "").toLowerCase()
+            const appI = String(player.appId || "").toLowerCase()
+            if (proc === "" && appN === "" && appI === "") return null
+            for (let i = 0; i < list.length; i++) {
+                const item = list[i]
+                if (!item) continue
+                const itemProc = String(item.process || "").toLowerCase()
+                const itemProcBase = itemProc.replace(/\.exe$/i, "")
+                const itemName = String(item.name || "").toLowerCase()
+                const itemAppId = String(item.appId || "").toLowerCase()
+                if ((proc !== "" && itemProc === proc) ||
+                    (procBase !== "" && (itemProcBase === procBase || itemName.includes(procBase))) ||
+                    (appI !== "" && itemAppId !== "" && itemAppId === appI) ||
+                    (appN !== "" && itemName !== "" && (itemName.includes(appN) || appN.includes(itemName)))) {
+                    return item
+                }
+            }
+        } catch (e) {
+            return null
         }
+        return null
+    }
+
+    function openPlayerApp() {
+        player.openApp()
     }
 
     function formatTime(sec: real): string {
@@ -134,7 +181,7 @@ Item {
         id: disc
         property int discSize: 30
 
-        readonly property real dpr: root.Window.devicePixelRatio || 1
+        readonly property real dpr: root.devicePixelRatio
         readonly property bool hasCover: player.thumbnail !== "" && coverImg.status === Image.Ready
 
         implicitWidth: discSize
@@ -179,7 +226,7 @@ Item {
             Text {
                 anchors.centerIn: parent
                 text: "music_note"
-                font.family: root.theme.bar.iconFont.family
+                font.family: root.barIconFont.family
                 font.pixelSize: disc.discSize * 0.5
                 color: root.textColor
             }
@@ -212,7 +259,7 @@ Item {
         Text {
             anchors.centerIn: parent
             text: btn.glyph
-            font.family: root.theme.bar.iconFont.family
+                    font.family: root.barIconFont.family
             font.pixelSize: btn.iconSize
             color: (btn.actionEnabled && hoverHandler.hovered) ? root.accentColor : root.textColor
             Behavior on color { ColorAnimation { duration: 160 } }
@@ -338,8 +385,8 @@ Item {
 
                 Text {
                     anchors.centerIn: parent
-                    text: player.playing ? "pause" : "play_arrow"
-                    font.family: root.theme.bar.iconFont.family
+                text: player.playing ? "pause" : "play_arrow"
+                    font.family: root.barIconFont.family
                     font.pixelSize: 18
                     color: root.textColor
                 }
@@ -363,8 +410,8 @@ Item {
     Rectangle {
         id: pill
         anchors.centerIn: parent
-        implicitWidth: (barLayoutLoader.item ? barLayoutLoader.item.implicitWidth : root.itemSize) + 2 * root.padding
-        implicitHeight: (barLayoutLoader.item ? barLayoutLoader.item.implicitHeight : root.itemSize) + 2 * root.padding
+        implicitWidth: (barLayoutLoader.item ? (barLayoutLoader.item as Item).implicitWidth : root.itemSize) + 2 * root.padding
+        implicitHeight: (barLayoutLoader.item ? (barLayoutLoader.item as Item).implicitHeight : root.itemSize) + 2 * root.padding
         radius: Math.min(implicitWidth, implicitHeight) / 2
         color: root.pillColor
 
@@ -402,10 +449,10 @@ Item {
     // Extracted standalone popout component
     property Component popout: Component {
         FrameMediaPopout {
-            root: root
-            player: player
-            audio: audio
-            theme: root.theme
+            host: root
+            mediaPlayer: player
+            output: audio
+            widgetTheme: root.theme
         }
     }
 }

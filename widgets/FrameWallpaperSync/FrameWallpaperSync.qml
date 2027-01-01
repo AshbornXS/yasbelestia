@@ -20,10 +20,14 @@ Item {
     property string wallpaper: ""
 
     // What Wallpaper Engine shows on each screen, from its config.json; FrameWallpapers' `engine` is the same folder
-    property string engineConfig: "C:/Program Files (x86)/Steam/steamapps/common/wallpaper_engine/config.json"
+    // "" until wallpaper-engine.ps1 says where Engine is, in any Steam library, and without it
+    property string engineConfig: ""
+    property bool engineChecked: false
     property string engineWallpapers: ""
 
     function engineShown(): string {
+        if (engineConfig === "")
+            return ""
         try {
             const config = JSON.parse(FileStore.read(engineConfig) || "{}")
             for (const key in config) {
@@ -72,7 +76,8 @@ Item {
     Timer {
         interval: 2000
         repeat: true
-        running: sync.primary
+        // Once Engine is looked for, so a wallpaper of it doesn't first recolour from Windows' picture
+        running: sync.primary && sync.engineChecked
         triggeredOnStart: true
         onTriggered: {
             const path = FileStore.read(sync.wallpaperFile).trim()
@@ -104,8 +109,24 @@ Item {
     }
 
     Component.onCompleted: {
-        if (primary)
+        if (primary) {
             watch.run()
+            findEngine.run()
+        }
+    }
+
+    Process {
+        id: findEngine
+
+        command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+            decodeURIComponent(Qt.resolvedUrl("../FrameWallpapers/wallpaper-engine.ps1").toString().replace("file:///", "")),
+            "-Where"]
+        onFinished: {
+            const folder = String(output).trim()
+            sync.engineConfig = folder !== "" ? folder + "/config.json" : ""
+            sync.engineChecked = true
+        }
+        onFailed: sync.engineChecked = true
     }
 
     Process {

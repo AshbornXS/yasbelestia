@@ -1,8 +1,21 @@
 # Lists Wallpaper Engine's wallpapers for FrameWallpapers as JSON: { items: [{ title, preview, project, folder }],
 # selected: { Monitor0: folder, ... } }. Only the ones in the playlist named -Playlist (made in Wallpaper Engine) are
 # listed; without that playlist, all Workshop subscriptions, your own projects and the bundled ones are. Ones without
-# a preview picture are left out.
-param([string]$Engine = 'C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine', [string]$Playlist = '')
+# a preview picture are left out. Its folder, found when -Engine is left out, comes with them as engine; -Where prints
+# only that folder, "" without Wallpaper Engine.
+param([string]$Engine = '', [string]$Playlist = '', [switch]$Where)
+
+# Wallpaper Engine notes where it runs from; Steam where it installed it, in any library
+if (-not $Engine) {
+    $exe = (Get-ItemProperty 'HKCU:\Software\WallpaperEngine' -ErrorAction SilentlyContinue).installPath
+    $Engine = if ($exe -and (Test-Path -LiteralPath $exe)) { Split-Path $exe } else {
+        (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 431960',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 431960' -ErrorAction SilentlyContinue |
+            Select-Object -First 1).InstallLocation }
+    if (-not $Engine) { $Engine = '' }
+}
+if ($Where) { $Engine -replace '\\', '/'; exit }
+if (-not $Engine) { '{"items":[],"selected":{},"engine":""}'; exit }
 
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $workshop = Join-Path (Split-Path (Split-Path $Engine)) 'workshop\content\431960'
@@ -50,4 +63,4 @@ if ($config) {
     }
 }
 
-@{ items = @($items | Sort-Object title); selected = $selected } | ConvertTo-Json -Depth 4 -Compress
+@{ items = @($items | Sort-Object title); selected = $selected; engine = $Engine -replace '\\', '/' } | ConvertTo-Json -Depth 4 -Compress

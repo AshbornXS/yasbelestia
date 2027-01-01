@@ -30,7 +30,8 @@ Item {
     // is installed and folders otherwise; folders: the folder, none for your Pictures folder. Set in the guide
     property string source: ThemeSettings.wallpaperSource
     property list<string> folders: ThemeSettings.wallpaperFolder !== "" ? [ThemeSettings.wallpaperFolder] : []
-    property string engine: "C:/Program Files (x86)/Steam/steamapps/common/wallpaper_engine"
+    // Wallpaper Engine's folder, in any Steam library: wallpaper-engine.ps1 finds it and lists it with the wallpapers
+    property string engine: ""
     property string playlist: "YASB"
     property string listScript: localPath(Qt.resolvedUrl("wallpaper-engine.ps1"))
     property string filesScript: localPath(Qt.resolvedUrl("wallpaper-files.ps1"))
@@ -858,10 +859,11 @@ Item {
         id: listing
 
         command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-            picker.listScript, "-Engine", picker.engine, "-Playlist", picker.playlist]
+            picker.listScript, "-Playlist", picker.playlist]
         onFinished: {
             try {
                 const result = JSON.parse(String(output).replace(/^\ufeff/, ""))
+                picker.engine = result.engine ?? ""
                 picker.engineItems = result.items ?? []
                 picker.engineFound = picker.engineItems.length > 0
                 picker.selected = result.selected ?? {}

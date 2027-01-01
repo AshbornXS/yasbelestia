@@ -68,8 +68,8 @@ Item {
     readonly property bool miniShown: mediaPinned && primary && player.available && !panel.visible
         && (bar.Window.window?.visible ?? true)
     // The player's app icon, from its window: "" when it has none open
-    readonly property string sourceIcon: (windowList.item?.windows ?? [])
-        .find(w => w.process.toLowerCase() === player.process.toLowerCase())?.icon ?? ""
+    readonly property string sourceIcon: !player.process ? "" : (windowList.item?.windows ?? [])
+        .find(w => (w.process ?? "").toLowerCase() === player.process.toLowerCase())?.icon ?? ""
 
     function togglePin() {
         ThemeSettings.set("mediaPinned", !mediaPinned)

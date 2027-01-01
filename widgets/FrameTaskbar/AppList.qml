@@ -23,7 +23,6 @@ QtObject {
     }
     // Start's apps, for the favourites' names, icons and launching
     readonly property LaunchpadApps launchpad: LaunchpadApps {}
-    readonly property Process starter: Process {}
 
     readonly property var appsById: {
         const map = {}
@@ -79,9 +78,24 @@ QtObject {
         return app ? app.icon.replace(/\/\d+$/, "/" + launchpad.iconRevision) : ""
     }
 
-    // The Start app a tracked app is, "" when none is
+    // Start apps by their program's file name, when only one has it: apps whose windows carry an ID their Start
+    // shortcut doesn't, such as portable Chromium browsers (Helium), are found by their program instead
+    readonly property var startPrograms: {
+        const map = {}
+        for (const app of launchpad.apps) {
+            const file = app.target.split(/[\\/]/).pop().toLowerCase()
+            if (file.endsWith(".exe"))
+                map[file] = map[file] === undefined ? app.id : ""
+        }
+        return map
+    }
+
+    // The Start app a tracked app is, "" when none is. Web apps a Chromium browser installed (IDs with _crx_) run
+    // the browser's program too, but are apps of their own
     function startOf(task: var): string {
-        return startIds[task.id.split("|")[0].toLowerCase()] ?? ""
+        const id = task.id.split("|")[0].toLowerCase()
+        return startIds[id] ?? (id.includes("_crx_") ? "" : startPrograms[(task.windows[0]?.process ?? "").toLowerCase()])
+            ?? ""
     }
 
     // Dividers are favourites with no app, an id of "divider-" and the time added
@@ -125,13 +139,8 @@ QtObject {
     function launch(item: var) {
         if (item.favorite)
             return launchpad.launch(item.favorite.id)
-        // Apps that set their own ID, such as Steam (no "!" in it, unlike Store apps), start through the Apps folder:
-        // YASB opens such an ID as a file, which fails
-        const aumid = /^aumid:([^!|]+)$/.exec(item.task.id)
-        if (!aumid)
-            return tasks.launch(item.task.id)
-        starter.command = ["explorer.exe", "shell:AppsFolder\\" + aumid[1]]
-        starter.run()
+        // YASB starts an app that set its own ID through the Apps folder, or through the shortcut it found when pinned
+        tasks.launch(item.task.id)
     }
 
     // Switches to its window: the one in front (which minimizes it), or else the last one opened; starts it without one

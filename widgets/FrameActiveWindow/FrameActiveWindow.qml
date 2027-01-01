@@ -6,6 +6,7 @@ import Yasb
 import Yasb.Bar
 import Yasb.Themes
 import "../FrameTaskbar"
+import "../FrameWelcome"
 
 // The window in front, for a vertical bar: its icon over its title turned on its side. Its app, title and a live
 // preview show in the bar's shared panel (Popout.qml, via `property Component popout`). Middle-click to close it;
@@ -36,6 +37,9 @@ Item {
 
     readonly property bool vertical: bar?.vertical ?? true
     readonly property var win: tracker.window
+    // The icon, and the room between it and the title, can be turned off in the guide's settings
+    readonly property bool showIcon: ThemeSettings.activeWindowIcon ?? true
+    readonly property int gap: !showIcon ? 0 : vertical ? 8 : 6
 
     // A right-click turns the panel to the app's details
     property bool info: false
@@ -114,8 +118,8 @@ Item {
         }
     }
 
-    implicitWidth: vertical ? Math.max(icon.width, title.height) : icon.width + 6 + title.width
-    implicitHeight: !tracker.hasWindow ? 0 : vertical ? icon.height + 8 + title.width : Math.max(icon.height, title.height)
+    implicitWidth: vertical ? Math.max(icon.width, title.height) : icon.width + activeWindow.gap + title.width
+    implicitHeight: !tracker.hasWindow ? 0 : vertical ? icon.height + activeWindow.gap + title.width : Math.max(icon.height, title.height)
     visible: tracker.hasWindow
 
     ActiveWindowTracker {
@@ -144,8 +148,8 @@ Item {
 
         anchors.horizontalCenter: activeWindow.vertical ? parent.horizontalCenter : undefined
         anchors.verticalCenter: activeWindow.vertical ? undefined : parent.verticalCenter
-        width: activeWindow.iconSize
-        height: activeWindow.iconSize
+        width: activeWindow.showIcon ? activeWindow.iconSize : 0
+        height: activeWindow.showIcon ? activeWindow.iconSize : 0
         sourceSize: Qt.size(activeWindow.iconSize, activeWindow.iconSize)
         source: tracker.icon
         smooth: true
@@ -158,9 +162,11 @@ Item {
 
         width: Math.min(implicitWidth, activeWindow.maxTitleLength)
         rotation: activeWindow.vertical ? 90 : 0
-        x: activeWindow.vertical ? (activeWindow.width - width) / 2 : icon.width + 6
-        y: activeWindow.vertical ? icon.height + 8 + (width - height) / 2 : (activeWindow.height - height) / 2
-        text: tracker.text
+        x: activeWindow.vertical ? (activeWindow.width - width) / 2 : icon.width + activeWindow.gap
+        y: activeWindow.vertical ? icon.height + activeWindow.gap + (width - height) / 2 : (activeWindow.height - height) / 2
+        // The app's name, or its program without .exe when Windows has none
+        text: ThemeSettings.activeWindowLabel === "app"
+            ? activeWindow.win.app_name || (activeWindow.win.process?.name ?? "").replace(/\.exe$/i, "") : tracker.text
         textFormat: Text.PlainText
         elide: Text.ElideRight
         color: activeWindow.textColor

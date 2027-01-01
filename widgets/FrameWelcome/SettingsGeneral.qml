@@ -38,6 +38,17 @@ ColumnLayout {
         key: "logitechDisplay"
         options: [{ id: "icon", name: qsTr("Icon") }, { id: "percent", name: qsTr("Battery %") }]
     }
+    Setting {
+        title: qsTr("Window in front")
+        description: qsTr("What the bar shows next to the icon of the window you're using.")
+        key: "activeWindowLabel"
+        options: [{ id: "title", name: qsTr("Window title") }, { id: "app", name: qsTr("App name") }]
+    }
+    Setting {
+        title: qsTr("Window in front's icon")
+        description: qsTr("Shows the app's icon before its name or title on the bar.")
+        key: "activeWindowIcon"
+    }
     // OBS is driven through its WebSocket server, which has to be turned on in OBS
     Setting {
         title: qsTr("Screen recorder")

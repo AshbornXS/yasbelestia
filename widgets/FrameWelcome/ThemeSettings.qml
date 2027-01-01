@@ -66,6 +66,9 @@ QtObject {
     property int toastTimeout: 6000
     // What the bar's Logitech item shows: icon (the device's kind) or percent (the lowest battery)
     property string logitechDisplay: "icon"
+    // What the bar shows for the window in front: title (the window's) or app (its app's name)
+    property string activeWindowLabel: "title"
+    property bool activeWindowIcon: true
 
     // The newest version whose guide or notes were seen, and the guide's page to open after YASB restarted
     property int seenVersion: 0
@@ -93,7 +96,7 @@ QtObject {
         // Workspaces
         "workspaceIcons", "hideEmptyWorkspaces", "virtualDesktops", "komorebiWith",
         // General
-        "toastTimeout", "logitechDisplay", "recorder", "obsPassword",
+        "toastTimeout", "logitechDisplay", "activeWindowLabel", "activeWindowIcon", "recorder", "obsPassword",
         // Shortcuts
         "launcherHotkey", "wallpapersHotkey", "sessionHotkey", "dashboardHotkey",
         // Remembered, not picked in the guide

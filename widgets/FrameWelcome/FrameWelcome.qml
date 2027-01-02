@@ -40,7 +40,7 @@ Item {
     readonly property string fontFamily: theme.popup.font.family
     readonly property string iconFamily: theme.popup.iconFont.family
 
-    readonly property bool primary: Qt.application.screens.length > 0 && Qt.application.screens[0].name === bar.screenName
+    readonly property bool primary: Qt.application.screens.length > 0 && (Qt.application.screens[0].name === bar.screenName || !/screens:\s*\n\s*- "\*"/.test(configText))
     readonly property var manifest: parse(FileStore.read(Qt.resolvedUrl("../../manifest.json")), {})
     readonly property int version: manifest.version ?? 0
     readonly property var changelog: parse(FileStore.read(Qt.resolvedUrl("../../changelog.json")), [])
@@ -181,7 +181,7 @@ Item {
         configText = FileStore.read(configFile).replace(/\r\n/g, "\n")
         check.run()
         runTaskbar("", "")
-        const screen = Qt.application.screens[0]
+        const screen = Qt.application.screens.find(s => s.name === bar.screenName) ?? Qt.application.screens[0]
         guide.x = screen.virtualX + (screen.width - guide.width) / 2
         guide.y = screen.virtualY + (screen.height - guide.height) / 2
         guide.show()
@@ -662,7 +662,7 @@ Item {
 
     // Up while the fonts install; the system font shows it, as the theme's aren't there yet
     PopupWindow {
-        readonly property var screen: Qt.application.screens[0]
+        readonly property var screen: Qt.application.screens.find(s => s.name === bar.screenName) ?? Qt.application.screens[0]
 
         visible: welcome.primary && Welcome.installingFonts === true
         width: 420
